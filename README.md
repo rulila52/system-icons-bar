@@ -2,7 +2,7 @@
 
 A small native macOS menu bar utility inspired by the Windows notification-area overflow menu. Built with AppKit and SwiftUI, using the same single-source/bundle approach as MouseInvert.
 
-## Features (0.1.1 prototype)
+## Features (0.1.2 prototype)
 
 - Click the menu bar icon to open a compact searchable grid of running regular applications. Clicking a tile activates the running application.
 - Optional Accessibility access enables a separate **Status menus** section: where supported, selecting an entry invokes that original menu via AXPress. The app does not capture status item pixels, intercept input or simulate arbitrary clicks. A running application tile is not a status icon.
@@ -24,8 +24,8 @@ This opt-in experiment moves icons out of view; it does not copy them into the a
 1. Turn on **Advanced: hide native menu bar icons (experimental)**.
 2. Hold ⌘ and drag the separator to the left of the utility icon. Position status icons you want hidden to the left of the separator. Keep visible icons on its right.
    `hidden icons  |  [System Icons Bar]  visible icons`
-3. Open the utility again or press **Check placement** in the setup section. The Hide button is enabled only after position checks pass. If the geometry is unsafe after collapsing, the app expands the bar again and offers its recovery window. macOS can still hide a status item because of crowding; these checks are deliberately conservative rather than a guarantee.
-4. Choose **Hide menu bar icons**; choose **Show hidden menu bar icons**, disable the feature, or reopen the application to expand. The utility always starts expanded. On macOS 27+ this feature is intentionally unavailable.
+3. Choose **Hide menu bar icons**. It checks the current placement at the moment you click. If the separator is on the right, or either icon is inaccessible or on another display, nothing is hidden and the panel explains what to fix. If geometry becomes unsafe after collapsing, the app expands the bar again and offers its recovery window. macOS can still hide a status item because of crowding; these checks are deliberately conservative rather than a guarantee.
+4. Choose **Show hidden menu bar icons**, disable the feature, or reopen the application to expand. The utility always starts expanded. On macOS 27+ this feature is intentionally unavailable.
 
 No Accessibility permission is needed for this experiment. **Status menus** is a separate optional feature requiring Accessibility: selecting an entry attempts to open its original menu. It does not hide/rearrange icons.
 

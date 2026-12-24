@@ -11,7 +11,10 @@ cp AppIcon.icns "$BUNDLE/Contents/Resources/AppIcon.icns"
 plutil -lint "$BUNDLE/Contents/Info.plist"
 export CLANG_MODULE_CACHE_PATH="$PWD/build/.modulecache"
 ARCH=$(uname -m)
-xcrun swiftc -swift-version 5 -parse-as-library -target "$ARCH-apple-macosx13.0" \
+SDK=$(xcrun --sdk macosx --show-sdk-path)
+SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
+echo "Building with macOS SDK $SDK_VERSION (deployment target macOS 13)"
+xcrun --sdk macosx swiftc -sdk "$SDK" -swift-version 5 -parse-as-library -target "$ARCH-apple-macosx13.0" \
   SystemIconsBar.swift -o "$BUNDLE/Contents/MacOS/SystemIconsBar"
 codesign --force --sign - "$BUNDLE"
 codesign --verify --strict "$BUNDLE"

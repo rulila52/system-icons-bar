@@ -8,6 +8,10 @@ on:
         required: true
         type: boolean
         default: false
+      prerelease:
+        description: Mark the published release as a test release
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -18,9 +22,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             arch: arm64
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             arch: x86_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -35,8 +39,17 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           for script in *.sh; do bash -n "$script"; done
           plutil -lint Info.plist
+          sdk=$(xcrun --sdk macosx --show-sdk-version)
+          echo "Active macOS SDK: $sdk"
+          test "${sdk%%.*}" -ge 26
           ./build.sh
           app=build/SystemIconsBar.app
+          build_metadata=$(xcrun vtool -show-build "$app/Contents/MacOS/SystemIconsBar")
+          printf '%s\n' "$build_metadata"
+          linked_sdk=$(printf '%s\n' "$build_metadata" | awk '$1 == "sdk" {print $2; exit}')
+          minos=$(printf '%s\n' "$build_metadata" | awk '$1 == "minos" {print $2; exit}')
+          test "${linked_sdk%%.*}" -ge 26
+          [[ "$minos" == "13.0" || "$minos" == "13.0.0" ]]
           codesign --verify --strict "$app"
           test "$(lipo -archs "$app/Contents/MacOS/SystemIconsBar")" = "${{ matrix.arch }}"
           ./release.sh
@@ -78,6 +91,7 @@ jobs:
       - name: Publish verified packages
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
         shell: bash
         run: |
           set -euo pipefail
@@ -93,9 +107,12 @@ jobs:
           cat > release-notes.md <<'NOTES'
           Choose arm64 for Apple Silicon or x86_64 for Intel.
           Extract the ZIP and run `bash install.sh`. Grant Accessibility again in System Settings if needed. Run `bash uninstall.sh` to remove the app and its own Accessibility grant; preferences are retained.
+          Built with macOS SDK 26 or newer, preserving the macOS 13 minimum target. Tahoe appearance still needs interactive verification.
           Build and install are separate. The archive contains the app and both user-facing scripts.
           Bundles are ad-hoc signed, not notarized. Built and verified on GitHub macOS runners; interactive testing on a physical Mac is not included.
           NOTES
-          gh release create "$tag" "$arm" "$intel" --target "$GITHUB_SHA" --title "SystemIconsBar $tag" --notes-file release-notes.md --draft --prerelease
+          flags=()
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+          gh release create "$tag" "$arm" "$intel" --target "$GITHUB_SHA" --title "SystemIconsBar $tag" --notes-file release-notes.md --draft "${flags[@]}"
           test "$(gh release view "$tag" --json assets --jq '.assets | length')" -eq 2
           gh release edit "$tag" --draft=false

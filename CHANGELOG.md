@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 · 25.12.2026
+
+- Build against the current macOS SDK (26 or later in CI), while retaining the macOS 13 deployment target. Native appearance on Tahoe needs interactive verification.
+- Validate live separator placement when Hide is pressed; remove the separate Check placement button and explain unsafe placement inline.
+
 ## 0.1.1 · 24.12.2026
 
 - Make build.sh a build-only operation, without launching or quitting the installed app. Installation remains explicit.

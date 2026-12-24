@@ -59,7 +59,7 @@ final class TrayModel: ObservableObject {
     @Published var hasAccess = false
     @Published var scanning = false
     @Published var nativeEnabled = false
-    @Published var nativePlacementReady = false
+    @Published var placementError: String?
     @Published var collapsed = false
     @Published var loginEnabled = false
     @Published var message: String?
@@ -69,7 +69,6 @@ final class TrayModel: ObservableObject {
     var pressStatus: (StatusEntry) -> Void = { _ in }
     var toggleNative: () -> Void = {}
     var toggleCollapsed: () -> Void = {}
-    var checkPlacement: () -> Void = {}
     var requestAccess: () -> Void = {}
     var refresh: () -> Void = {}
     var toggleLogin: () -> Void = {}
@@ -124,18 +123,16 @@ struct TrayView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         Text("hidden icons  |  [utility icon]  visible icons")
                             .font(.caption2.monospaced()).foregroundStyle(.secondary)
-                        if !model.collapsed {
-                            Label(model.nativePlacementReady ? "Placement ready" : "Check the separator and utility icon are visible and in this order",
-                                  systemImage: model.nativePlacementReady ? "checkmark.circle" : "exclamationmark.circle")
-                                .font(.caption).foregroundStyle(.secondary)
-                            Button("Check placement", action: model.checkPlacement).controlSize(.small)
-                        }
                         Button(action: model.toggleCollapsed) {
                             Label(model.collapsed ? "Show hidden menu bar icons" : "Hide menu bar icons",
                                   systemImage: model.collapsed ? "chevron.left" : "chevron.right")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }.buttonStyle(.bordered)
-                            .disabled(!model.collapsed && !model.nativePlacementReady)
+                        if let error = model.placementError {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         Divider()
                     }
                     Text("STATUS MENUS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -249,7 +246,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.pressStatus = { [weak self] in self?.press($0) }
         model.toggleNative = { [weak self] in self?.toggleNative() }
         model.toggleCollapsed = { [weak self] in self?.toggleCollapsed() }
-        model.checkPlacement = { [weak self] in self?.updateNativePlacement() }
         model.refresh = { [weak self] in self?.refresh() }
         model.requestAccess = { [weak self] in self?.requestAccess() }
         model.toggleLogin = { [weak self] in self?.toggleLogin() }
@@ -269,7 +265,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             // Display/Space geometry can change while collapsed; start expanded again.
             if self.model.collapsed { self.expand() }
-            self.updateNativePlacement()
         }
         // Offer the independent window on first use of this release. A hidden
         // status item cannot reliably be detected using isVisible alone.
@@ -364,7 +359,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     private func refresh() {
-        updateNativePlacement()
         refreshApps()
         model.loginEnabled = SMAppService.mainApp.status == .enabled
         model.hasAccess = AXIsProcessTrusted()
@@ -434,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.nativeEnabled {
             expand()
             if let separator { NSStatusBar.system.removeStatusItem(separator) }
-            separator = nil; model.nativeEnabled = false; model.nativePlacementReady = false
+            separator = nil; model.nativeEnabled = false; model.placementError = nil
         } else { enableNative() }
         UserDefaults.standard.set(model.nativeEnabled, forKey: "nativeEnabled")
     }
@@ -447,37 +441,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.toolTip = "Drag with Command to set the hidden zone"
         item.button?.setAccessibilityLabel("Hidden icons separator")
         separator = item; model.nativeEnabled = true
-        DispatchQueue.main.async { [weak self] in self?.updateNativePlacement() }
     }
-    private func updateNativePlacement() {
-        guard model.nativeEnabled, !model.collapsed, triggerAvailable(),
+    private func nativePlacementIssue() -> String? {
+        guard model.nativeEnabled, triggerAvailable(),
               let controlWindow = trigger.button?.window, let separatorWindow = separator?.button?.window,
               let controlScreen = controlWindow.screen, separatorWindow.screen == controlScreen,
-              statusWindowFits(separatorWindow), separatorWindow.frame.maxX <= controlWindow.frame.minX + 1 else {
-            model.nativePlacementReady = false
-            return
+              separator?.isVisible == true, statusWindowFits(separatorWindow) else {
+            return "Both the utility icon and | must be visible on the same display. Free menu bar space, then try Hide again."
         }
-        model.nativePlacementReady = true
+        guard separatorWindow.frame.maxX <= controlWindow.frame.minX + 1 else {
+            return "Hold Command and drag | to the left of the System Icons Bar icon, then try Hide again."
+        }
+        return nil
     }
     private func expand() {
         separator?.length = 14
         separator?.button?.title = "|"
         model.collapsed = false
-        DispatchQueue.main.async { [weak self] in self?.updateNativePlacement() }
+        model.placementError = nil
     }
     private func toggleCollapsed() {
         if model.collapsed { expand(); return }
-        updateNativePlacement()
-        guard model.nativeSupported, model.nativePlacementReady, let separator,
-              let controlScreen = trigger.button?.window?.screen else {
-            model.message = "Both icons must be visible on the same display, with | to the left of the utility. Hold Command and rearrange them, then Check placement."
+        // Validate live geometry on the actual Hide click, never a cached result.
+        guard model.nativeSupported, model.nativeEnabled else { return }
+        if let issue = nativePlacementIssue() {
+            model.placementError = issue
             return
         }
+        guard let separator, let controlScreen = trigger.button?.window?.screen else { return }
+        model.placementError = nil
         popover.performClose(nil)
         separator.button?.title = ""
         separator.length = (NSScreen.screens.map { $0.frame.width }.max() ?? controlScreen.frame.width) + 32
         model.collapsed = true
-        model.nativePlacementReady = false
         // Recover if our own toggle moved outside visible menu bar geometry.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, self.model.collapsed else { return }
