@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 · 24.12.2026
+
+- Added an independent recovery window for first use, inaccessible menu bar geometry and application reopening; it no longer needs a visible popover anchor.
+- Made the refresh control plain and gave search the initial focus. Reserved a trailing gutter inside the scrollable list to avoid overlay scroll indicator overlap.
+- Clarified the distinction between Accessibility status menus and advanced native hiding. Added explicit placement guidance/checks and recovery if the control moves off-screen or into the camera housing.
+- Native macOS build and interactive validation of this update are pending; Windows static checks only.
+
 ## 0.1.0 · 24.12.2026 (prototype)
 
 - Added a menu bar popover with a running application grid and optional Accessibility status-menu discovery.

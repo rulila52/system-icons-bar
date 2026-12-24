@@ -1,19 +1,23 @@
 # Acceptance checklist
 
-Run on macOS 13/14/15/26 if available and macOS 27 separately. No macOS runtime checks have been executed yet.
+Run on macOS 13/14/15/26 if available and macOS 27 separately. The owner manually reported that ordinary application activation works in 0.1.0; the following 0.1.1 acceptance checks are pending on macOS.
 
 - [ ] `./build.sh --no-launch`: compile, plist validation, codesign; run `open build/SystemIconsBar.app`.
-- [ ] Open/close popover using mouse, keyboard and outside-click; verify light/dark and narrow/notched displays, VoiceOver.
+- [ ] First launch of 0.1.1 opens an independent recovery window; repeated opening from Applications/Spotlight or `open /Applications/SystemIconsBar.app` works even with icon under notch/crowded out; closing only the window keeps the app running, without duplicate process.
+- [ ] Switch to Finder/free space, then ⌘-drag the utility to an unobscured position. Visible icon opens the normal popover; recovery window is independent of popover. Check keyboard and outside-click; verify light/dark, VoiceOver, multiple monitors and notched displays.
+- [ ] Refresh control has no initial focus outline; search receives initial focus. Keyboard navigation still works and outer edge/right-side glyphs of a long list remain visible when scrolling, with automatic and always-visible macOS scroll indicator settings.
 - [ ] Search app name; activate a running app; launch and quit apps while panel remains open; stale tile gracefully recovers.
 - [ ] Accessibility denied: no request at launch, app grid works. Click Enable Accessibility, grant in System Settings and Refresh. Revoke / deny, refresh, confirm graceful empty state.
 - [ ] Actual accessible status menu opens on explicit selection; unsupported/terminated app and failed AXPress show a fallback; no input is injected automatically.
-- [ ] Native hiding initially off. Enable, move separator with Command, rearrange icons, collapse and expand repeatedly. All actual icons recover when disable/quit/reopen; wrong separator ordering must refuse collapse.
+- [ ] Native hiding initially off. Enable, follow inline steps, move separator with Command, rearrange icons, Check placement. Hide must stay unavailable when the separator is misplaced or control is geometrically inaccessible. Collapse and expand repeatedly; verify automatic undo/recovery window if the control moves into notch/off-screen. All actual icons recover when disable/quit/reopen.
 - [ ] macOS 27+: no native hiding option; app grid and supported AX menus remain available.
 - [ ] Multiple monitors, fullscreen, switching Spaces, disconnect display; make sure trigger stays available and recovery works.
 - [ ] Login item enabled/disabled via OS; restart app; confirm no duplicate processes and startup expanded.
 - [ ] Install/update at /Applications; existing unrelated app must never be replaced. ZIP contains .app and intact signature.
 
 ## Windows static checks — 24.12.2026
+
+0.1.1 check results are recorded below; the 0.1.0 icon file and packaging scripts are unchanged.
 
 - PASS: Bash syntax (`bash -n`) for build.sh, install.sh and release.sh.
 - PASS: Info.plist XML parse, bundle ID and version inspected.

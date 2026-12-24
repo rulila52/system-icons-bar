@@ -59,6 +59,7 @@ final class TrayModel: ObservableObject {
     @Published var hasAccess = false
     @Published var scanning = false
     @Published var nativeEnabled = false
+    @Published var nativePlacementReady = false
     @Published var collapsed = false
     @Published var loginEnabled = false
     @Published var message: String?
@@ -68,6 +69,7 @@ final class TrayModel: ObservableObject {
     var pressStatus: (StatusEntry) -> Void = { _ in }
     var toggleNative: () -> Void = {}
     var toggleCollapsed: () -> Void = {}
+    var checkPlacement: () -> Void = {}
     var requestAccess: () -> Void = {}
     var refresh: () -> Void = {}
     var toggleLogin: () -> Void = {}
@@ -85,30 +87,60 @@ final class TrayModel: ObservableObject {
 
 struct TrayView: View {
     @ObservedObject var model: TrayModel
+    var recoveryWindow = false
+    @FocusState private var searchFocused: Bool
     let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+
+    init(model: TrayModel, recoveryWindow: Bool = false) {
+        self.model = model
+        self.recoveryWindow = recoveryWindow
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("System Icons Bar", systemImage: "square.grid.2x2").font(.headline)
                 Spacer()
-                Button(action: model.refresh) { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Refresh running apps and status menus")
+                Button(action: model.refresh) {
+                    Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                    .buttonStyle(.plain).help("Refresh running apps and status menus")
                     .accessibilityLabel("Refresh")
             }
-            TextField("Search apps and status menus", text: $model.search).textFieldStyle(.roundedBorder)
+            TextField("Search apps and status menus", text: $model.search)
+                .textFieldStyle(.roundedBorder).focused($searchFocused)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if recoveryWindow {
+                        Label("Menu bar icon missing?", systemImage: "info.circle").font(.subheadline.weight(.semibold))
+                        Text("This window also works when the camera housing or a crowded menu bar hides the icon. Free some menu bar space, then hold ⌘ and drag the icon to a visible position. Reopen System Icons Bar from Applications or Spotlight at any time.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Divider()
+                    }
                     if model.nativeEnabled {
+                        Text("NATIVE HIDING SETUP").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text("1. Hold ⌘ and drag the System Icons Bar icon into a visible position.\n2. Hold ⌘ and move the | separator to its left.\n3. Move status icons you want hidden to the left of |.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text("hidden icons  |  [utility icon]  visible icons")
+                            .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                        if !model.collapsed {
+                            Label(model.nativePlacementReady ? "Placement ready" : "Check the separator and utility icon are visible and in this order",
+                                  systemImage: model.nativePlacementReady ? "checkmark.circle" : "exclamationmark.circle")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Check placement", action: model.checkPlacement).controlSize(.small)
+                        }
                         Button(action: model.toggleCollapsed) {
                             Label(model.collapsed ? "Show hidden menu bar icons" : "Hide menu bar icons",
                                   systemImage: model.collapsed ? "chevron.left" : "chevron.right")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }.buttonStyle(.bordered)
-                        Text("Hold ⌘ and drag icons to the left of the | separator to hide them.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .disabled(!model.collapsed && !model.nativePlacementReady)
+                        Divider()
                     }
                     Text("STATUS MENUS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Open supported original status menus. This is separate from native icon hiding.")
+                        .font(.caption).foregroundStyle(.secondary)
                     if !model.hasAccess {
                         Text("Allow Accessibility to open status menus that apps expose. Optional; no screen recording.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -161,14 +193,15 @@ struct TrayView: View {
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(maxHeight: 350)
+                    .padding(.trailing, 16) // Keep overlay and legacy scroll indicators away from row content.
+            }.frame(maxHeight: recoveryWindow ? 440 : 350)
             if let message = model.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Divider()
             if model.nativeSupported {
-                Toggle("Native menu bar hiding (experimental)", isOn: Binding(
+                Toggle("Advanced: hide native menu bar icons (experimental)", isOn: Binding(
                     get: { model.nativeEnabled }, set: { _ in model.toggleNative() }))
                     .controlSize(.small)
             } else {
@@ -182,6 +215,7 @@ struct TrayView: View {
                 Button("Quit", action: model.quit).controlSize(.small)
             }
         }.padding(14).frame(width: 340)
+            .onAppear { searchFocused = true }
     }
 }
 
@@ -192,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private var trigger: NSStatusItem!
     private var separator: NSStatusItem?
+    private var recoveryWindow: NSWindow?
+    private var screenObserver: NSObjectProtocol?
     private var observers: [NSObjectProtocol] = []
     private var generation = 0
     private var scanInProgress = false
@@ -213,6 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.pressStatus = { [weak self] in self?.press($0) }
         model.toggleNative = { [weak self] in self?.toggleNative() }
         model.toggleCollapsed = { [weak self] in self?.toggleCollapsed() }
+        model.checkPlacement = { [weak self] in self?.updateNativePlacement() }
         model.refresh = { [weak self] in self?.refresh() }
         model.requestAccess = { [weak self] in self?.requestAccess() }
         model.toggleLogin = { [weak self] in self?.toggleLogin() }
@@ -223,26 +260,95 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Never start collapsed.
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             let token = NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                guard let self, self.popover.isShown else { return }
+                guard let self, self.popover.isShown || self.recoveryWindow?.isVisible == true else { return }
                 self.refreshApps()
             }
             observers.append(token)
+        }
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            // Display/Space geometry can change while collapsed; start expanded again.
+            if self.model.collapsed { self.expand() }
+            self.updateNativePlacement()
+        }
+        // Offer the independent window on first use of this release. A hidden
+        // status item cannot reliably be detected using isVisible alone.
+        let firstRun = !UserDefaults.standard.bool(forKey: "didShowRecoveryWindowV011")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !self.popover.isShown, self.recoveryWindow?.isVisible != true else { return }
+            if firstRun || !self.triggerAvailable() {
+                self.showRecoveryWindow(reset: true)
+            }
         }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         expand()
         trigger.isVisible = true
-        if !popover.isShown { togglePopover() }
-        return true
+        showRecoveryWindow(reset: true)
+        return false // Reopen is fully handled; AppKit need not create a default window.
     }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) {
         expand()
         if let separator { NSStatusBar.system.removeStatusItem(separator) }
         for token in observers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+    }
+
+    // The public visibility flag can be true when the menu bar is too crowded.
+    // Geometry is a conservative safety check, not proof that another app's menu
+    // isn't covering this item. Explicit reopen always uses the independent window.
+    private func statusWindowFits(_ window: NSWindow?) -> Bool {
+        guard let window, window.isVisible, let screen = window.screen else { return false }
+        let frame = window.frame
+        guard frame.width > 0, frame.height > 0, screen.frame.intersects(frame),
+              frame.minX >= screen.frame.minX - 1, frame.maxX <= screen.frame.maxX + 1 else { return false }
+        if screen.safeAreaInsets.top > 0 {
+            let clearAreas = [screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea].compactMap { $0 }
+            return clearAreas.contains { frame.minX >= $0.minX - 1 && frame.maxX <= $0.maxX + 1 }
+        }
+        return true
+    }
+    private func triggerAvailable() -> Bool {
+        trigger.isVisible && statusWindowFits(trigger.button?.window)
+    }
+    private func showRecoveryWindow(reset: Bool) {
+        popover.performClose(nil)
+        if reset { model.search = ""; model.message = nil; refresh() }
+        let window = recoveryWindow ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 580),
+                                                styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        recoveryWindow = window
+        let windowFitsScreen = NSScreen.screens.contains { $0.visibleFrame.contains(window.frame) }
+        if !window.isVisible || !windowFitsScreen {
+            window.title = "System Icons Bar"
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: TrayView(model: model, recoveryWindow: true))
+            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+            let usable = screen?.visibleFrame
+            let height = min(620, max(240, (usable?.height ?? 700) - 52))
+            window.setContentSize(NSSize(width: 340, height: height))
+            if let usable {
+                window.setFrameOrigin(NSPoint(x: usable.midX - window.frame.width / 2,
+                                              y: usable.midY - window.frame.height / 2))
+            } else { window.center() }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        UserDefaults.standard.set(true, forKey: "didShowRecoveryWindowV011")
+    }
+    private func closeSurfaces() {
+        popover.performClose(nil)
+        recoveryWindow?.orderOut(nil)
+    }
+    private func showAfterError(preferWindow: Bool) {
+        if !preferWindow, triggerAvailable(), let button = trigger.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        } else { showRecoveryWindow(reset: false) }
     }
     @objc private func togglePopover() {
         if popover.isShown { popover.performClose(nil); return }
-        guard let button = trigger.button else { return }
+        guard triggerAvailable(), let button = trigger.button else { showRecoveryWindow(reset: true); return }
+        recoveryWindow?.orderOut(nil)
         model.search = ""
         model.message = nil
         refresh()
@@ -258,6 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     private func refresh() {
+        updateNativePlacement()
         refreshApps()
         model.loginEnabled = SMAppService.mainApp.status == .enabled
         model.hasAccess = AXIsProcessTrusted()
@@ -292,10 +399,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func activate(_ item: RunningApp) {
         guard !item.app.isTerminated else { model.message = "This application has closed."; refresh(); return }
-        popover.performClose(nil)
+        let preferWindow = recoveryWindow?.isVisible == true
+        closeSurfaces()
         if !item.app.activate(options: []) {
             model.message = "macOS did not activate \(item.name)."
-            if let button = trigger.button { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
+            showAfterError(preferWindow: preferWindow)
         }
     }
     private func press(_ entry: StatusEntry) {
@@ -303,8 +411,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.message = "This status menu is no longer available. Refresh and try again."
             refresh(); return
         }
+        let preferWindow = recoveryWindow?.isVisible == true
         expand()
-        popover.performClose(nil)
+        closeSurfaces()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self else { return }
             self.scanQueue.async {
@@ -313,9 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // AXPress can open a modal menu and time out while it is actually open.
                     guard error != .success, error != .cannotComplete else { return }
                     self.model.message = "macOS could not open this status menu. Try its original icon in the menu bar."
-                    if let button = self.trigger.button {
-                        self.popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-                    }
+                    self.showAfterError(preferWindow: preferWindow)
                 }
             }
         }
@@ -327,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if model.nativeEnabled {
             expand()
             if let separator { NSStatusBar.system.removeStatusItem(separator) }
-            separator = nil; model.nativeEnabled = false
+            separator = nil; model.nativeEnabled = false; model.nativePlacementReady = false
         } else { enableNative() }
         UserDefaults.standard.set(model.nativeEnabled, forKey: "nativeEnabled")
     }
@@ -340,31 +447,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.toolTip = "Drag with Command to set the hidden zone"
         item.button?.setAccessibilityLabel("Hidden icons separator")
         separator = item; model.nativeEnabled = true
+        DispatchQueue.main.async { [weak self] in self?.updateNativePlacement() }
+    }
+    private func updateNativePlacement() {
+        guard model.nativeEnabled, !model.collapsed, triggerAvailable(),
+              let controlWindow = trigger.button?.window, let separatorWindow = separator?.button?.window,
+              let controlScreen = controlWindow.screen, separatorWindow.screen == controlScreen,
+              statusWindowFits(separatorWindow), separatorWindow.frame.maxX <= controlWindow.frame.minX + 1 else {
+            model.nativePlacementReady = false
+            return
+        }
+        model.nativePlacementReady = true
     }
     private func expand() {
         separator?.length = 14
         separator?.button?.title = "|"
         model.collapsed = false
+        DispatchQueue.main.async { [weak self] in self?.updateNativePlacement() }
     }
     private func toggleCollapsed() {
         if model.collapsed { expand(); return }
-        guard model.nativeSupported, let separator,
-              let controlWindow = trigger.button?.window, let separatorWindow = separator.button?.window,
-              let controlScreen = controlWindow.screen,
-              separatorWindow.screen == controlScreen,
-              separatorWindow.frame.maxX <= controlWindow.frame.minX + 1 else {
-            model.message = "Hold Command and move the | separator to the left of the System Icons Bar icon."
+        updateNativePlacement()
+        guard model.nativeSupported, model.nativePlacementReady, let separator,
+              let controlScreen = trigger.button?.window?.screen else {
+            model.message = "Both icons must be visible on the same display, with | to the left of the utility. Hold Command and rearrange them, then Check placement."
             return
         }
         popover.performClose(nil)
         separator.button?.title = ""
         separator.length = (NSScreen.screens.map { $0.frame.width }.max() ?? controlScreen.frame.width) + 32
         model.collapsed = true
-        // Recover if our own toggle moved offscreen.
+        model.nativePlacementReady = false
+        // Recover if our own toggle moved outside visible menu bar geometry.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, self.model.collapsed else { return }
-            guard let window = self.trigger.button?.window, let screen = window.screen,
-                  screen.frame.intersects(window.frame) else { self.expand(); return }
+            guard self.triggerAvailable() else {
+                self.expand()
+                self.model.message = "Native hiding was undone because the control icon may be inaccessible."
+                self.showRecoveryWindow(reset: false)
+                return
+            }
         }
     }
     private func toggleLogin() {
