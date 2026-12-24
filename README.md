@@ -74,3 +74,22 @@ The official NSStatusBar API manages only our own status items; there is no univ
 ## Validation
 
 This source was prepared on Windows. The native SwiftUI/AppKit build and interactive test require a real Mac. See TESTING.md for the acceptance checklist.
+
+## SDK selection and release compatibility
+
+For release builds use macOS SDK 26 or newer while leaving the deployment target at macOS 13. This preserves current SwiftUI/AppKit appearance on Tahoe without unnecessarily dropping older macOS versions. The build script uses the SDK and compiler of the active Xcode or Command Line Tools together via `xcrun`; it does not silently select an older SDK.
+
+```bash
+xcode-select -p
+xcrun --sdk macosx --show-sdk-version
+./build.sh
+xcrun vtool -show-build build/SystemIconsBar.app/Contents/MacOS/SystemIconsBar
+```
+
+If several Xcodes are installed, choose the desired one for this command only (adjust the path to the installed version):
+
+```bash
+DEVELOPER_DIR="/Applications/Xcode_26.6.app/Contents/Developer" ./build.sh
+```
+
+The executable should report SDK 26+ and minos 13.0. GitHub Actions uses `macos-26` and `macos-26-intel`, checks the linked SDK, minimum target, architecture, signature and ZIP content, and publishes only after both pass. In Actions → Build macOS release → Run workflow, choose publish=true and prerelease=false for an accepted stable release, or prerelease=true for a test release. Existing release tags and assets are not overwritten.
