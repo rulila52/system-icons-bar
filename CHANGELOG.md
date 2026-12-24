@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 · 25.12.2026
+
+- Show and Hide now dismiss the anchored popover consistently on a successful action, while the independent recovery window stays available.
+- Status menus and running applications have separate bounded scroll areas, with visible section labels, counts and shared search. Small recovery windows retain access to all controls.
+
 ## 0.1.2 · 25.12.2026
 
 - Build against the current macOS SDK (26 or later in CI), while retaining the macOS 13 deployment target. Native appearance on Tahoe needs interactive verification.

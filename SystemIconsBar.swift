@@ -109,89 +109,10 @@ struct TrayView: View {
             }
             TextField("Search apps and status menus", text: $model.search)
                 .textFieldStyle(.roundedBorder).focused($searchFocused)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if recoveryWindow {
-                        Label("Menu bar icon missing?", systemImage: "info.circle").font(.subheadline.weight(.semibold))
-                        Text("This window also works when the camera housing or a crowded menu bar hides the icon. Free some menu bar space, then hold ⌘ and drag the icon to a visible position. Reopen System Icons Bar from Applications or Spotlight at any time.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Divider()
-                    }
-                    if model.nativeEnabled {
-                        Text("NATIVE HIDING SETUP").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        Text("1. Hold ⌘ and drag the System Icons Bar icon into a visible position.\n2. Hold ⌘ and move the | separator to its left.\n3. Move status icons you want hidden to the left of |.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text("hidden icons  |  [utility icon]  visible icons")
-                            .font(.caption2.monospaced()).foregroundStyle(.secondary)
-                        Button(action: model.toggleCollapsed) {
-                            Label(model.collapsed ? "Show hidden menu bar icons" : "Hide menu bar icons",
-                                  systemImage: model.collapsed ? "chevron.left" : "chevron.right")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }.buttonStyle(.bordered)
-                        if let error = model.placementError {
-                            Label(error, systemImage: "exclamationmark.circle")
-                                .font(.caption).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Divider()
-                    }
-                    Text("STATUS MENUS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("Open supported original status menus. This is separate from native icon hiding.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if !model.hasAccess {
-                        Text("Allow Accessibility to open status menus that apps expose. Optional; no screen recording.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Button("Enable Accessibility", action: model.requestAccess)
-                    } else if model.scanning {
-                        HStack { ProgressView().controlSize(.small); Text("Looking for status menus…").font(.caption) }
-                    } else if model.filteredStatus.isEmpty {
-                        Text("No accessible status menus found. Some apps and macOS versions do not expose them.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        ForEach(model.filteredStatus) { entry in
-                            Button { model.pressStatus(entry) } label: {
-                                HStack {
-                                    if let icon = model.apps.first(where: { $0.id == entry.pid })?.icon {
-                                        Image(nsImage: icon).resizable().frame(width: 20, height: 20)
-                                    } else {
-                                        Image(systemName: "menubar.rectangle").frame(width: 20)
-                                    }
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(entry.title).lineLimit(1)
-                                        if entry.title != entry.appName {
-                                            Text(entry.appName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                    }
-                                    Spacer()
-                                    Image(systemName: "arrow.up.right").font(.caption)
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain).help("Open the app's original status menu")
-                        }
-                    }
-                    Divider()
-                    Text("RUNNING APPLICATIONS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    if model.filteredApps.isEmpty {
-                        Text("No matching apps").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(model.filteredApps) { app in
-                                Button { model.activate(app) } label: {
-                                    VStack(spacing: 4) {
-                                        Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
-                                            .frame(width: 34, height: 34)
-                                        Text(app.name).font(.caption2).lineLimit(1)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 60)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain).help("Activate \(app.name)")
-                                .accessibilityLabel("Activate \(app.name)")
-                            }
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.trailing, 16) // Keep overlay and legacy scroll indicators away from row content.
-            }.frame(maxHeight: recoveryWindow ? 440 : 350)
+            ViewThatFits(in: .vertical) {
+                sections.fixedSize(horizontal: false, vertical: true)
+                ScrollView { sections.padding(.trailing, 4) }
+            }.frame(maxHeight: recoveryWindow ? 460 : 420)
             if let message = model.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -214,6 +135,153 @@ struct TrayView: View {
         }.padding(14).frame(width: 340)
             .onAppear { searchFocused = true }
     }
+
+    private var statusListHeight: CGFloat {
+        min(recoveryWindow ? 152 : 114, CGFloat(max(1, model.filteredStatus.count) * 38))
+    }
+
+    private var appsListHeight: CGFloat {
+        let rows = max(1, (model.filteredApps.count + 3) / 4)
+        return min(recoveryWindow ? 140 : 136, CGFloat(rows * 72 - 8))
+    }
+
+    private func sectionHeading(_ title: String, count: Int?) -> some View {
+        HStack {
+            Text(title).font(.caption.weight(.semibold))
+            Spacer()
+            if let count { Text("\(count)").font(.caption2).monospacedDigit() }
+        }.foregroundStyle(.secondary)
+    }
+
+    private func boundedList<Content: View>(height: CGFloat, label: String,
+                                            @ViewBuilder content: () -> Content) -> some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 16) // Maintain a gutter for overlay/legacy scroll indicators.
+                .padding(.vertical, 2)
+        }
+        .frame(height: height)
+        .accessibilityLabel(label)
+    }
+
+    private var sections: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if recoveryWindow {
+                Label("Menu bar icon missing?", systemImage: "info.circle")
+                    .font(.subheadline.weight(.semibold))
+                Text("This window also works when the camera housing or a crowded menu bar hides the icon. Free some menu bar space, then hold ⌘ and drag the icon to a visible position. Reopen System Icons Bar from Applications or Spotlight at any time.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Divider()
+            }
+            if model.nativeEnabled {
+                nativeSetup
+                Divider()
+            }
+            statusSection
+            Divider()
+            applicationsSection
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var nativeSetup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("NATIVE HIDING SETUP").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text("1. Hold ⌘ and drag the System Icons Bar icon into a visible position.\n2. Hold ⌘ and move the | separator to its left.\n3. Move status icons you want hidden to the left of |.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("hidden icons  |  [utility icon]  visible icons")
+                .font(.caption2.monospaced()).foregroundStyle(.secondary)
+            Button(action: model.toggleCollapsed) {
+                Label(model.collapsed ? "Show hidden menu bar icons" : "Hide menu bar icons",
+                      systemImage: model.collapsed ? "chevron.left" : "chevron.right")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.bordered)
+            if let error = model.placementError {
+                Label(error, systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var statusSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeading("STATUS MENUS", count: model.hasAccess && !model.scanning ? model.filteredStatus.count : nil)
+            Text("Open supported original status menus. This is separate from native icon hiding.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !model.hasAccess {
+                Text("Allow Accessibility to open status menus that apps expose. Optional; no screen recording.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Enable Accessibility", action: model.requestAccess)
+            } else if model.scanning {
+                HStack { ProgressView().controlSize(.small); Text("Looking for status menus…").font(.caption) }
+            } else if model.filteredStatus.isEmpty {
+                Text("No accessible status menus found. Some apps and macOS versions do not expose them.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                boundedList(height: statusListHeight, label: "Status menus") {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(model.filteredStatus) { entry in
+                            statusRow(entry)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func statusRow(_ entry: StatusEntry) -> some View {
+        Button { model.pressStatus(entry) } label: {
+            HStack {
+                if let icon = model.apps.first(where: { $0.id == entry.pid })?.icon {
+                    Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: "menubar.rectangle").frame(width: 20, height: 20)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.title).lineLimit(1)
+                    if entry.title != entry.appName {
+                        Text(entry.appName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.caption)
+            }.frame(minHeight: 30).contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Open the app's original status menu")
+    }
+
+    private var applicationsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeading("RUNNING APPLICATIONS", count: model.filteredApps.count)
+            if model.filteredApps.isEmpty {
+                Text("No matching apps").font(.caption).foregroundStyle(.secondary)
+            } else {
+                boundedList(height: appsListHeight, label: "Running applications") {
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(model.filteredApps) { app in
+                            appTile(app)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func appTile(_ app: RunningApp) -> some View {
+        Button { model.activate(app) } label: {
+            VStack(spacing: 4) {
+                Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
+                    .frame(width: 34, height: 34)
+                Text(app.name).font(.caption2).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("Activate \(app.name)")
+        .accessibilityLabel("Activate \(app.name)")
+    }
+
 }
 
 
@@ -461,7 +529,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.placementError = nil
     }
     private func toggleCollapsed() {
-        if model.collapsed { expand(); return }
+        if model.collapsed {
+            // Like Hide, dismiss the anchored popover before changing menu bar geometry.
+            // Keep the independent recovery window available.
+            popover.performClose(nil)
+            expand()
+            return
+        }
         // Validate live geometry on the actual Hide click, never a cached result.
         guard model.nativeSupported, model.nativeEnabled else { return }
         if let issue = nativePlacementIssue() {
