@@ -2,7 +2,7 @@
 
 Run on macOS 13/14/15/26 if available and macOS 27 separately. The owner manually reported that ordinary application activation works in 0.1.0; the following 0.1.1 acceptance checks are pending on macOS.
 
-- [ ] `./build.sh --no-launch`: compile, plist validation, codesign; run `open build/SystemIconsBar.app`.
+- [ ] `./build.sh`: compile, plist validation, codesign; verify the installed instance stays running and the build copy does not launch. Launch it explicitly with `open build/SystemIconsBar.app` only if testing the build copy.
 - [ ] First launch of 0.1.1 opens an independent recovery window; repeated opening from Applications/Spotlight or `open /Applications/SystemIconsBar.app` works even with icon under notch/crowded out; closing only the window keeps the app running, without duplicate process.
 - [ ] Switch to Finder/free space, then ⌘-drag the utility to an unobscured position. Visible icon opens the normal popover; recovery window is independent of popover. Check keyboard and outside-click; verify light/dark, VoiceOver, multiple monitors and notched displays.
 - [ ] Refresh control has no initial focus outline; search receives initial focus. Keyboard navigation still works and outer edge/right-side glyphs of a long list remain visible when scrolling, with automatic and always-visible macOS scroll indicator settings.
@@ -13,7 +13,9 @@ Run on macOS 13/14/15/26 if available and macOS 27 separately. The owner manuall
 - [ ] macOS 27+: no native hiding option; app grid and supported AX menus remain available.
 - [ ] Multiple monitors, fullscreen, switching Spaces, disconnect display; make sure trigger stays available and recovery works.
 - [ ] Login item enabled/disabled via OS; restart app; confirm no duplicate processes and startup expanded.
-- [ ] Install/update at /Applications; existing unrelated app must never be replaced. ZIP contains .app and intact signature.
+- [ ] Install/update at /Applications; existing unrelated app must never be replaced. ZIP contains .app, install.sh and uninstall.sh, with intact signature.
+- [ ] Extract ZIP in a clean folder and run bash install.sh without a build directory; run bash uninstall.sh. Confirm the running app stops, only its own grant and installed bundle are removed, preferences remain, and repeated uninstall reports not installed. Wrong bundle ID or a stuck process must prevent removal.
+- [ ] With Accessibility previously granted, rebuild and install. The installed bundle is registered before the installer resets only `com.local.SystemIconsBar` and launches it. Grant access again, Refresh/relaunch, and check that the status menus work; confirm MouseInvert and other apps retain their permissions. If reset fails, installation should still launch with a clear warning. With access denied, app switching and advanced native hiding still work.
 
 ## Windows static checks — 24.12.2026
 
@@ -23,3 +25,7 @@ Run on macOS 13/14/15/26 if available and macOS 27 separately. The owner manuall
 - PASS: Info.plist XML parse, bundle ID and version inspected.
 - PASS: Node syntax for generate-icon.cjs and ICNS container structure; 128, 256, 512 and 1024 px PNG representations.
 - NOT RUN: Swift type-check/build, signing, install and interactive behavior (no macOS host available).
+
+## Build/install/uninstall script simulation — 24.12.2026
+
+- PASS: Bash syntax and 18 simulated scenarios covering build only, source/release install, reset/register failures, foreign bundle ID, invalid signature, uninstall (including stuck process and symlink), and ZIP layout with identical scripts. Native macOS commands were mocked; physical Mac verification remains pending.

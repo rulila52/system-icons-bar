@@ -2,3 +2,4 @@ build/
 build-stage.*/
 SystemIconsBar-*.zip
 .DS_Store
+release-stage.*/

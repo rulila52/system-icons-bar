@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · Build and installation fixes
+
+- Make build.sh a build-only operation, without launching or quitting the installed app. Installation remains explicit.
+- Refresh Launch Services and reset stale Accessibility grants for this app during installation and updates, matching MouseInvert. Clarified the optional permission setup.
+- Added uninstall.sh and bundled both install and uninstall scripts alongside the app in release ZIPs.
+
 ## 0.1.1 · 24.12.2026
 
 - Added an independent recovery window for first use, inaccessible menu bar geometry and application reopening; it no longer needs a visible popover anchor.

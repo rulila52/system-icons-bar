@@ -34,15 +34,38 @@ No Accessibility permission is needed for this experiment. **Status menus** is a
 Requires macOS 13+ and Xcode Command Line Tools. If needed: `xcode-select --install`.
 
 ```bash
-chmod +x build.sh install.sh release.sh
+chmod +x build.sh install.sh uninstall.sh release.sh
 ./build.sh
 # Install and update the app at a stable path:
-./build.sh --no-launch && ./install.sh
+./build.sh && ./install.sh
 # Package local ZIP; no notarization is configured:
 ./release.sh
 ```
 
-The build produces `build/SystemIconsBar.app` and uses an ad-hoc signature. Grant Accessibility only if you want the Status menus section; regular application switching and native hiding do not need it. After granting access, click Refresh. Do not remove quarantine or change system security settings to run untrusted builds. For distribution, configure Developer ID signing and notarization separately.
+The build only produces `build/SystemIconsBar.app` and uses an ad-hoc signature. It does not launch the app or quit the installed copy. To run a development build explicitly: `open build/SystemIconsBar.app`. The old `--no-launch` argument is still accepted but unnecessary. The installer closes the old instance, verifies and installs the new bundle, refreshes Launch Services and resets stale Accessibility permission for **System Icons Bar only** before opening the installed copy. Rebuilding with an ad-hoc signature may invalidate an old permission even when the Settings switch still appears enabled.
+
+Grant Accessibility only if you want the Status menus section; regular application switching and native hiding do not need it. After every installation or update, grant access again in System Settings → Privacy & Security → Accessibility, then click Refresh. If Refresh does not pick it up, quit and relaunch the installed copy in `/Applications`. Prefer the installed copy over launching a separate build copy. If the installer reports a reset failure, remove only the System Icons Bar entry in Accessibility settings and grant it again. The installer does not grant permissions automatically and does not change other apps' permissions.
+
+To update from the checkout:
+
+```bash
+git pull --ff-only
+./build.sh && ./install.sh
+```
+
+Do not remove quarantine or change system security settings to run untrusted builds. For distribution, configure Developer ID signing and notarization separately.
+
+Release ZIPs contain the app, `install.sh` and `uninstall.sh` at the archive root. Extract the ZIP and run `bash install.sh` to install; source files and a compiler are not needed.
+
+## Uninstall
+
+Disable **Launch at login** in System Icons Bar before uninstalling (or remove the login item in System Settings → General → Login Items). From the repository:
+
+```bash
+./uninstall.sh
+```
+
+The script verifies the installed bundle identifier, stops the app and waits for it to exit, resets only its Accessibility grant, unregisters it from Launch Services and removes `/Applications/SystemIconsBar.app`. It aborts rather than force-killing a stuck process. Preferences, source files and build artifacts are preserved. No administrator privileges are requested; if the directory is not writable, remove the verified app manually via Finder.
 
 ## Platform limitations
 

@@ -15,17 +15,11 @@ xcrun swiftc -swift-version 5 -parse-as-library -target "$ARCH-apple-macosx13.0"
   SystemIconsBar.swift -o "$BUNDLE/Contents/MacOS/SystemIconsBar"
 codesign --force --sign - "$BUNDLE"
 codesign --verify --strict "$BUNDLE"
-# Stop only our app, after successful compilation.
-pkill -TERM -f '/SystemIconsBar.app/Contents/MacOS/SystemIconsBar$' 2>/dev/null || true
-# macOS pgrep may truncate long process names; the exact executable path avoids that.
-for i in 1 2 3 4 5; do
-  pgrep -f '/SystemIconsBar.app/Contents/MacOS/SystemIconsBar$' >/dev/null || break
-  sleep 0.3
-done
-if pgrep -f '/SystemIconsBar.app/Contents/MacOS/SystemIconsBar$' >/dev/null; then
-  echo "Quit System Icons Bar before replacing the bundle." >&2; exit 1
+# Do not quit the installed app when building. Avoid replacing a running build copy.
+if pgrep -f '/build/SystemIconsBar\.app/Contents/MacOS/SystemIconsBar$' >/dev/null; then
+  echo "Quit the build copy of System Icons Bar before replacing it." >&2; exit 1
 fi
 rm -rf "$APP"
 mv "$BUNDLE" "$APP"
 echo "Built $APP"
-if [ "${1:-}" != "--no-launch" ]; then open "$APP"; fi
+echo "Run ./install.sh to install and launch it."
