@@ -42,6 +42,7 @@ jobs:
           sdk=$(xcrun --sdk macosx --show-sdk-version)
           echo "Active macOS SDK: $sdk"
           test "${sdk%%.*}" -ge 26
+          ./test.sh
           ./build.sh
           app=build/SystemIconsBar.app
           build_metadata=$(xcrun vtool -show-build "$app/Contents/MacOS/SystemIconsBar")

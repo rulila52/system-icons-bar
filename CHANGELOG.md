@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 · 25.12.2026
+
+- Added persistent favorites for running applications and uniquely identifiable status menus, fixed at the top with independent pin/unpin controls and reorder grips.
+- Favorite applications can launch even when not running; unavailable status pins stay visible and removable. Pinning does not change native hiding or menu bar settings.
+- Added automatic tests for persistent keys, duplicates, order, metadata refresh and corrupted storage.
+
 ## 0.1.3 · 25.12.2026
 
 - Show and Hide now dismiss the anchored popover consistently on a successful action, while the independent recovery window stays available.

@@ -2,12 +2,17 @@ import AppKit
 import SwiftUI
 import ApplicationServices
 import ServiceManagement
+import UniformTypeIdentifiers
 
 struct RunningApp: Identifiable {
     let app: NSRunningApplication
     let name: String
     let icon: NSImage
     var id: pid_t { app.processIdentifier }
+    var favorite: FavoriteItem? {
+        FavoriteItem.application(title: name, bundleIdentifier: app.bundleIdentifier,
+                                 bundlePath: app.bundleURL?.path)
+    }
 }
 struct StatusEntry: Identifiable {
     let id: String
@@ -15,15 +20,25 @@ struct StatusEntry: Identifiable {
     let title: String
     let appName: String
     let element: AXUIElement
+    var favorite: FavoriteItem?
+}
+
+struct StatusCandidate {
+    let pid: pid_t
+    let name: String
+    let bundleIdentifier: String?
+    let bundlePath: String?
 }
 enum StatusScanner {
     // Optional AX attribute; not a universal API for other apps' status items.
-    static func scan(_ apps: [(pid_t, String)]) -> [StatusEntry] {
+    static func scan(_ apps: [StatusCandidate]) -> [StatusEntry] {
         // Set the timeout on our process globally; per-element timeouts are not inherited.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
         let deadline = Date().addingTimeInterval(3)
         var entries: [StatusEntry] = []
-        for (pid, name) in apps {
+        for candidate in apps {
+            let pid = candidate.pid
+            let name = candidate.name
             guard Date() < deadline else { break }
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.15)
@@ -39,12 +54,22 @@ enum StatusScanner {
                 let description = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap {
                     attribute(child, $0) as? String
                 }.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                let title = description ?? "\(name) · \(index + 1)"
+                let favorite = FavoriteItem.status(
+                    title: title, appName: name, bundleIdentifier: candidate.bundleIdentifier,
+                    bundlePath: candidate.bundlePath,
+                    axIdentifier: attribute(child, "AXIdentifier") as? String, stableTitle: description)
                 entries.append(StatusEntry(id: "\(pid):\(index)", pid: pid,
-                                           title: description ?? "\(name) · \(index + 1)",
-                                           appName: name, element: child))
+                                           title: title, appName: name, element: child, favorite: favorite))
             }
         }
-        return entries
+        // The same persistent identity must correspond to exactly one status menu.
+        let unique = FavoriteStore.uniqueKeys(entries.compactMap(\.favorite))
+        return entries.map { entry in
+            var result = entry
+            if let key = entry.favorite?.key, !unique.contains(key) { result.favorite = nil }
+            return result
+        }
     }
     private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var result: CFTypeRef?
@@ -64,8 +89,10 @@ final class TrayModel: ObservableObject {
     @Published var loginEnabled = false
     @Published var message: String?
     @Published var search = ""
+    @Published private(set) var favorites = FavoriteStore.load()
     var nativeSupported: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27 }
     var activate: (RunningApp) -> Void = { _ in }
+    var openFavorite: (FavoriteItem) -> Void = { _ in }
     var pressStatus: (StatusEntry) -> Void = { _ in }
     var toggleNative: () -> Void = {}
     var toggleCollapsed: () -> Void = {}
@@ -81,6 +108,80 @@ final class TrayModel: ObservableObject {
             $0.title.localizedCaseInsensitiveContains(search) || $0.appName.localizedCaseInsensitiveContains(search)
         }
     }
+    var filteredFavorites: [FavoriteItem] {
+        search.isEmpty ? favorites : favorites.filter {
+            $0.title.localizedCaseInsensitiveContains(search) || $0.appName.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    func isPinned(_ item: FavoriteItem) -> Bool { favorites.contains { $0.key == item.key } }
+
+    func toggleFavorite(_ item: FavoriteItem) {
+        setFavorites(FavoriteStore.toggling(item, in: favorites))
+    }
+
+    func moveFavorite(_ source: FavoriteKey, to target: FavoriteKey) {
+        guard search.isEmpty else { return }
+        setFavorites(FavoriteStore.moving(source, to: target, in: favorites))
+    }
+
+    func canMoveFavorite(_ key: FavoriteKey, by offset: Int) -> Bool {
+        guard search.isEmpty, let index = favorites.firstIndex(where: { $0.key == key }) else { return false }
+        return favorites.indices.contains(index + offset)
+    }
+
+    func moveFavorite(_ key: FavoriteKey, by offset: Int) {
+        guard canMoveFavorite(key, by: offset), let index = favorites.firstIndex(where: { $0.key == key }) else { return }
+        moveFavorite(key, to: favorites[index + offset].key)
+    }
+
+    func refreshFavoriteMetadata() {
+        let available = apps.compactMap(\.favorite) + (hasAccess ? statusEntries.compactMap(\.favorite) : [])
+        setFavorites(FavoriteStore.refreshingMetadata(favorites, from: available))
+    }
+
+    func favoriteRunningApp(_ item: FavoriteItem) -> RunningApp? {
+        let matches = apps.filter { $0.favorite?.key == item.key && !$0.app.isTerminated }
+        if let path = item.bundlePath, let exact = matches.first(where: { $0.app.bundleURL?.path == path }) { return exact }
+        return matches.first
+    }
+
+    func favoriteStatus(_ item: FavoriteItem) -> StatusEntry? {
+        guard hasAccess else { return nil }
+        return statusEntries.first {
+            $0.favorite?.key == item.key && NSRunningApplication(processIdentifier: $0.pid)?.isTerminated == false
+        }
+    }
+
+    // Only open a real app matching the pinned identity; never a guessed file path.
+    func favoriteApplicationURL(_ item: FavoriteItem) -> URL? {
+        guard item.key.kind == .application else { return nil }
+        if let identifier = item.bundleIdentifier,
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
+           url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == identifier {
+            return url
+        }
+        guard let path = item.bundlePath else { return nil }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        guard url.pathExtension.lowercased() == "app", let bundle = Bundle(url: url),
+              FileManager.default.fileExists(atPath: path) else { return nil }
+        if let identifier = item.bundleIdentifier, bundle.bundleIdentifier != identifier { return nil }
+        return url
+    }
+
+    func favoriteAvailable(_ item: FavoriteItem) -> Bool {
+        switch item.key.kind {
+        case .application: return favoriteRunningApp(item) != nil || favoriteApplicationURL(item) != nil
+        case .statusMenu: return favoriteStatus(item) != nil
+        }
+    }
+
+    private func setFavorites(_ items: [FavoriteItem]) {
+        guard items != favorites else { return }
+        favorites = items
+        FavoriteStore.save(items)
+    }
+
 }
 
 
@@ -89,6 +190,7 @@ struct TrayView: View {
     var recoveryWindow = false
     @FocusState private var searchFocused: Bool
     let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+    private let favoriteDragType = UTType(exportedAs: "com.local.systemiconsbar.favorite", conformingTo: .data)
 
     init(model: TrayModel, recoveryWindow: Bool = false) {
         self.model = model
@@ -109,10 +211,14 @@ struct TrayView: View {
             }
             TextField("Search apps and status menus", text: $model.search)
                 .textFieldStyle(.roundedBorder).focused($searchFocused)
+            if !model.favorites.isEmpty {
+                pinnedSection
+                Divider()
+            }
             ViewThatFits(in: .vertical) {
                 sections.fixedSize(horizontal: false, vertical: true)
                 ScrollView { sections.padding(.trailing, 4) }
-            }.frame(maxHeight: recoveryWindow ? 460 : 420)
+            }.frame(maxHeight: model.favorites.isEmpty ? (recoveryWindow ? 460 : 420) : 320)
             if let message = model.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +248,7 @@ struct TrayView: View {
 
     private var appsListHeight: CGFloat {
         let rows = max(1, (model.filteredApps.count + 3) / 4)
-        return min(recoveryWindow ? 140 : 136, CGFloat(rows * 72 - 8))
+        return min(recoveryWindow ? 156 : 152, CGFloat(rows * 80 - 8))
     }
 
     private func sectionHeading(_ title: String, count: Int?) -> some View {
@@ -232,23 +338,26 @@ struct TrayView: View {
     }
 
     private func statusRow(_ entry: StatusEntry) -> some View {
-        Button { model.pressStatus(entry) } label: {
-            HStack {
-                if let icon = model.apps.first(where: { $0.id == entry.pid })?.icon {
-                    Image(nsImage: icon).resizable().frame(width: 20, height: 20)
-                } else {
-                    Image(systemName: "menubar.rectangle").frame(width: 20, height: 20)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.title).lineLimit(1)
-                    if entry.title != entry.appName {
-                        Text(entry.appName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 4) {
+            Button { model.pressStatus(entry) } label: {
+                HStack {
+                    if let icon = NSRunningApplication(processIdentifier: entry.pid)?.icon {
+                        Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                    } else {
+                        Image(systemName: "menubar.rectangle").frame(width: 20, height: 20)
                     }
-                }
-                Spacer()
-                Image(systemName: "arrow.up.right").font(.caption)
-            }.frame(minHeight: 30).contentShape(Rectangle())
-        }.buttonStyle(.plain).help("Open the app's original status menu")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.title).lineLimit(1)
+                        if entry.title != entry.appName {
+                            Text(entry.appName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.caption)
+                }.frame(minHeight: 30).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Open the app's original status menu")
+            pinButton(entry.favorite)
+        }
     }
 
     private var applicationsSection: some View {
@@ -268,18 +377,140 @@ struct TrayView: View {
         }
     }
 
-    private func appTile(_ app: RunningApp) -> some View {
-        Button { model.activate(app) } label: {
-            VStack(spacing: 4) {
-                Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
-                    .frame(width: 34, height: 34)
-                Text(app.name).font(.caption2).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: 60)
-            .contentShape(Rectangle())
+    // Pin and activation are sibling buttons, never nested buttons or simultaneous taps.
+    private func pinButton(_ item: FavoriteItem?) -> some View {
+        let pinned = item.map { model.isPinned($0) } ?? false
+        let label = item.map { (pinned ? "Unpin " : "Pin ") + $0.title } ?? "This item cannot be pinned"
+        return Button {
+            if let item { model.toggleFavorite(item) }
+        } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(pinned ? Color.accentColor : Color.secondary)
+                .frame(width: 20, height: 22)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help("Activate \(app.name)")
-        .accessibilityLabel("Activate \(app.name)")
+        .buttonStyle(.plain)
+        .disabled(item == nil)
+        .help(item == nil ? "No reliable persistent identifier for this item." : label)
+        .accessibilityLabel(label)
+    }
+
+    private func appTile(_ app: RunningApp) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Button { model.activate(app) } label: {
+                VStack(spacing: 4) {
+                    Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
+                        .frame(width: 32, height: 32)
+                    Text(app.name).font(.caption2).lineLimit(1)
+                }
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, minHeight: 68)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Activate \(app.name)")
+            .accessibilityLabel("Activate \(app.name)")
+            pinButton(app.favorite)
+        }
+    }
+
+    private var pinnedSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeading("PINNED", count: model.filteredFavorites.count)
+            if model.filteredFavorites.isEmpty {
+                Text("No matching pinned items").font(.caption).foregroundStyle(.secondary)
+            } else {
+                let rows = max(1, (model.filteredFavorites.count + 3) / 4)
+                boundedList(height: min(recoveryWindow ? 84 : 174, CGFloat(rows * 92 - 8)), label: "Pinned items") {
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(model.filteredFavorites) { item in
+                            favoriteTile(item)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func favoriteIcon(_ item: FavoriteItem) -> NSImage? {
+        switch item.key.kind {
+        case .application:
+            if let running = model.favoriteRunningApp(item) { return running.icon }
+            if let url = model.favoriteApplicationURL(item) { return NSWorkspace.shared.icon(forFile: url.path) }
+        case .statusMenu:
+            if let entry = model.favoriteStatus(item),
+               let icon = NSRunningApplication(processIdentifier: entry.pid)?.icon { return icon }
+        }
+        return nil
+    }
+
+    private func favoriteTile(_ item: FavoriteItem) -> some View {
+        let available = model.favoriteAvailable(item)
+        let isStatus = item.key.kind == .statusMenu
+        return ZStack(alignment: .topTrailing) {
+            Button { model.openFavorite(item) } label: {
+                VStack(spacing: 3) {
+                    if let icon = favoriteIcon(item) {
+                        Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit)
+                            .frame(width: 30, height: 30)
+                    } else {
+                        Image(systemName: isStatus ? "menubar.rectangle" : "app")
+                            .font(.system(size: 25)).frame(width: 30, height: 30)
+                    }
+                    Text(item.title).font(.caption2).lineLimit(1)
+                    Text(isStatus ? "Menu" : "App").font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding(.top, 10)
+                .frame(maxWidth: .infinity, minHeight: 82)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!available)
+            .opacity(available ? 1 : 0.48)
+            .help(available ? (isStatus ? "Open status menu: " : "Open application: ") + item.title : "Temporarily unavailable: " + item.title)
+            .accessibilityLabel((isStatus ? "Open status menu " : "Open application ") + item.title)
+            pinButton(item)
+        }
+        .overlay(alignment: .topLeading) {
+            if model.search.isEmpty {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                    .frame(width: 20, height: 22).contentShape(Rectangle())
+                    .help("Drag to reorder pinned items")
+                    .accessibilityLabel("Drag to reorder \(item.title)")
+                    .onDrag { favoriteDragProvider(item.key) }
+            }
+        }
+        .onDrop(of: [favoriteDragType], isTargeted: nil) { providers in
+            acceptFavoriteDrop(providers, onto: item.key)
+        }
+        .contextMenu {
+            Button("Move earlier") { model.moveFavorite(item.key, by: -1) }
+                .disabled(!model.canMoveFavorite(item.key, by: -1))
+            Button("Move later") { model.moveFavorite(item.key, by: 1) }
+                .disabled(!model.canMoveFavorite(item.key, by: 1))
+        }
+    }
+
+    private func favoriteDragProvider(_ key: FavoriteKey) -> NSItemProvider {
+        let provider = NSItemProvider()
+        guard let data = try? JSONEncoder().encode(key) else { return provider }
+        // Only this process can consume a favorite reorder transfer.
+        provider.registerDataRepresentation(forTypeIdentifier: favoriteDragType.identifier, visibility: .ownProcess) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
+
+    private func acceptFavoriteDrop(_ providers: [NSItemProvider], onto target: FavoriteKey) -> Bool {
+        guard model.search.isEmpty,
+              let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(favoriteDragType.identifier) }) else { return false }
+        provider.loadDataRepresentation(forTypeIdentifier: favoriteDragType.identifier) { data, _ in
+            guard let data, data.count < 8192, let key = try? JSONDecoder().decode(FavoriteKey.self, from: data) else { return }
+            DispatchQueue.main.async { model.moveFavorite(key, to: target) }
+        }
+        return true
     }
 
 }
@@ -311,6 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.action = #selector(togglePopover)
         }
         model.activate = { [weak self] in self?.activate($0) }
+        model.openFavorite = { [weak self] in self?.openFavorite($0) }
         model.pressStatus = { [weak self] in self?.press($0) }
         model.toggleNative = { [weak self] in self?.toggleNative() }
         model.toggleCollapsed = { [weak self] in self?.toggleCollapsed() }
@@ -425,6 +657,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let icon = app.icon ?? NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage(size: NSSize(width: 32, height: 32))
             return RunningApp(app: app, name: name, icon: icon)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        model.refreshFavoriteMetadata()
     }
     private func refresh() {
         refreshApps()
@@ -437,10 +670,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         generation += 1
         let request = generation
         let me = ProcessInfo.processInfo.processIdentifier
-        let candidates = NSWorkspace.shared.runningApplications.compactMap { app -> (pid_t, String)? in
+        let candidates = NSWorkspace.shared.runningApplications.compactMap { app -> StatusCandidate? in
             guard app.processIdentifier != me, !app.isTerminated, let name = app.localizedName,
                   app.activationPolicy != .prohibited || app.bundleIdentifier == "com.apple.controlcenter" else { return nil }
-            return (app.processIdentifier, name)
+            return StatusCandidate(pid: app.processIdentifier, name: name,
+                                   bundleIdentifier: app.bundleIdentifier, bundlePath: app.bundleURL?.path)
         }
         scanQueue.async { [weak self] in
             let result = StatusScanner.scan(candidates)
@@ -450,6 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard self.generation == request else { return }
                 self.model.statusEntries = result
                 self.model.scanning = false
+                self.model.refreshFavoriteMetadata()
             }
         }
     }
@@ -466,6 +701,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !item.app.activate(options: []) {
             model.message = "macOS did not activate \(item.name)."
             showAfterError(preferWindow: preferWindow)
+        }
+    }
+    private func openFavorite(_ item: FavoriteItem) {
+        switch item.key.kind {
+        case .statusMenu:
+            guard let status = model.favoriteStatus(item) else {
+                model.message = "This pinned status menu is temporarily unavailable."
+                refresh()
+                return
+            }
+            press(status)
+        case .application:
+            if let running = model.favoriteRunningApp(item) {
+                activate(running)
+                return
+            }
+            guard let url = model.favoriteApplicationURL(item) else {
+                model.message = "The pinned application could not be found."
+                return
+            }
+            let preferWindow = recoveryWindow?.isVisible == true
+            closeSurfaces()
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, error in
+                guard let error else { return }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.model.message = "Could not open \(item.title): \(error.localizedDescription)"
+                    self.showAfterError(preferWindow: preferWindow)
+                }
+            }
         }
     }
     private func press(_ entry: StatusEntry) {

@@ -1,5 +1,9 @@
 # Acceptance checklist
 
+- [ ] `./test.sh`: Foundation favorites persistence and identity tests.
+- [ ] Pin/unpin app and status row; one click on pin must not activate app or open menu. Pin section is absent when empty, topmost after search when populated, independently scrollable and counted. Unpin a disabled favorite; drag reorder and context menu move persist after app restart; shared search hides nonmatching pins.
+- [ ] Close a pinned app and reopen it by clicking the pin tile. Unavailable status menu (Accessibility revoked, app terminated, item disabled in macOS or ambiguous identifier) stays pinned but disabled until the matching status returns. Verify distinct status/application pins for one bundle, no change to Advanced visibility or native status-item order.
+
 Run on macOS 13/14/15/26 if available and macOS 27 separately. The owner manually reported that ordinary application activation works in 0.1.0; the following 0.1.1 acceptance checks are pending on macOS.
 
 - [ ] `./build.sh`: compile, plist validation, codesign; verify the installed instance stays running and the build copy does not launch. Launch it explicitly with `open build/SystemIconsBar.app` only if testing the build copy.
