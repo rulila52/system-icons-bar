@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 - 25.12.2026
+
+- Replaced nested scrolling with one scroll area and an Apps / Status menus switch; pins remain at the top of either list.
+- Made pin buttons larger and visibly separate from opening an application or menu. Added the current version to the header.
+
 ## 0.2.0 · 25.12.2026
 
 - Added persistent favorites for running applications and uniquely identifiable status menus, fixed at the top with independent pin/unpin controls and reorder grips.

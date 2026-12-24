@@ -2,9 +2,9 @@
 
 A small native macOS menu bar utility inspired by the Windows notification-area overflow menu. Built with AppKit and SwiftUI, using the same single-source/bundle approach as MouseInvert.
 
-## Features (0.2.0 prototype)
+## Features (0.2.1 prototype)
 
-- Click the menu bar icon to open a compact searchable grid of running regular applications. Clicking a tile activates the running application. Status menus and running applications have independent scroll areas and counts; search applies to both.
+- Click the menu bar icon to open a compact searchable grid of running regular applications. Clicking a tile activates the running application. Switch between Apps and Status menus with one shared scroll area; the search and switch stay visible, and pinned items appear first in either view.
 - Optional Accessibility access enables a separate **Status menus** section: where supported, selecting an entry invokes that original menu via AXPress. The app does not capture status item pixels, intercept input or simulate arbitrary clicks. A running application tile is not a status icon.
 - Experimental native hiding for macOS 13–26. This is separate from Accessibility status-menu discovery: see the setup and recovery steps below.
 - An independent recovery window is offered on first use of 0.1.1, when the status item's geometry appears inaccessible, and when you reopen the application from Applications or Spotlight. It does not depend on the status item as an anchor.
@@ -12,7 +12,7 @@ A small native macOS menu bar utility inspired by the Windows notification-area 
 
 ## Pinned items
 
-Pin an app with the small pin button in the tile corner, or pin an available status menu with the separate pin button next to its row. The top Pinned section appears only when there are pins. Use its filled pin to remove an item, drag the grip to reorder, or choose Move earlier/later in its context menu. Pinning, unpinning, and dragging do not activate the app or open the status menu.
+Pin an app with the visible pin button above its tile, or pin an available status menu with the separate pin button next to its row. The top Pinned section appears only when there are pins. Use its filled pin to remove an item, drag the grip to reorder, or choose Move earlier/later in its context menu. Pinning, unpinning, and dragging do not activate the app or open the status menu.
 
 Pinned applications open/activate even when not already running. A pinned status entry opens the original menu only if macOS currently exposes that exact entry; it displays a small Menu label rather than a live status icon. If it disappears or Accessibility is denied, the pin remains temporarily unavailable and can still be removed. Menus without a unique persistent identity cannot be pinned. System menu settings and Advanced hiding remain independent; pinning does not change any native icon visibility or position.
 

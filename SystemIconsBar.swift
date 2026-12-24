@@ -189,6 +189,9 @@ struct TrayView: View {
     @ObservedObject var model: TrayModel
     var recoveryWindow = false
     @FocusState private var searchFocused: Bool
+    private enum Section: Hashable { case apps, status }
+    @State private var section: Section = .apps
+    @State private var showNativeInstructions = false
     let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
     private let favoriteDragType = UTType(exportedAs: "com.local.systemiconsbar.favorite", conformingTo: .data)
 
@@ -201,6 +204,8 @@ struct TrayView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("System Icons Bar", systemImage: "square.grid.2x2").font(.headline)
+                Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                    .font(.caption2).foregroundStyle(.secondary)
                 Spacer()
                 Button(action: model.refresh) {
                     Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
@@ -211,14 +216,43 @@ struct TrayView: View {
             }
             TextField("Search apps and status menus", text: $model.search)
                 .textFieldStyle(.roundedBorder).focused($searchFocused)
-            if !model.favorites.isEmpty {
-                pinnedSection
-                Divider()
+            Picker("List", selection: $section) {
+                Text("Apps (\(model.filteredApps.count))").tag(Section.apps)
+                Text(model.hasAccess && !model.scanning ? "Status menus (\(model.filteredStatus.count))" : "Status menus")
+                    .tag(Section.status)
             }
-            ViewThatFits(in: .vertical) {
-                sections.fixedSize(horizontal: false, vertical: true)
-                ScrollView { sections.padding(.trailing, 4) }
-            }.frame(maxHeight: model.favorites.isEmpty ? (recoveryWindow ? 460 : 420) : 320)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Choose list")
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Color.clear.frame(height: 0).id("top")
+                        if !model.favorites.isEmpty {
+                            pinnedSection
+                            Divider()
+                        }
+                        if recoveryWindow {
+                            DisclosureGroup("Menu bar icon missing?") {
+                                Text("Free menu bar space, then hold Command and drag the icon to a visible position. Reopen System Icons Bar from Applications or Spotlight at any time.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }.font(.caption)
+                        }
+                        if model.nativeEnabled {
+                            nativeSetup
+                            Divider()
+                        }
+                        if section == .apps { applicationsSection } else { statusSection }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 16)
+                    .padding(.vertical, 2)
+                }
+                .onChange(of: section) { _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: model.search) { _ in proxy.scrollTo("top", anchor: .top) }
+            }
+            .frame(height: recoveryWindow ? nil : 360)
+            .frame(maxHeight: recoveryWindow ? .infinity : 360)
             if let message = model.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -242,15 +276,6 @@ struct TrayView: View {
             .onAppear { searchFocused = true }
     }
 
-    private var statusListHeight: CGFloat {
-        min(recoveryWindow ? 152 : 114, CGFloat(max(1, model.filteredStatus.count) * 38))
-    }
-
-    private var appsListHeight: CGFloat {
-        let rows = max(1, (model.filteredApps.count + 3) / 4)
-        return min(recoveryWindow ? 156 : 152, CGFloat(rows * 80 - 8))
-    }
-
     private func sectionHeading(_ title: String, count: Int?) -> some View {
         HStack {
             Text(title).font(.caption.weight(.semibold))
@@ -259,45 +284,15 @@ struct TrayView: View {
         }.foregroundStyle(.secondary)
     }
 
-    private func boundedList<Content: View>(height: CGFloat, label: String,
-                                            @ViewBuilder content: () -> Content) -> some View {
-        ScrollView(.vertical) {
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 16) // Maintain a gutter for overlay/legacy scroll indicators.
-                .padding(.vertical, 2)
-        }
-        .frame(height: height)
-        .accessibilityLabel(label)
-    }
-
-    private var sections: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if recoveryWindow {
-                Label("Menu bar icon missing?", systemImage: "info.circle")
-                    .font(.subheadline.weight(.semibold))
-                Text("This window also works when the camera housing or a crowded menu bar hides the icon. Free some menu bar space, then hold ⌘ and drag the icon to a visible position. Reopen System Icons Bar from Applications or Spotlight at any time.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Divider()
-            }
-            if model.nativeEnabled {
-                nativeSetup
-                Divider()
-            }
-            statusSection
-            Divider()
-            applicationsSection
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var nativeSetup: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("NATIVE HIDING SETUP").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text("1. Hold ⌘ and drag the System Icons Bar icon into a visible position.\n2. Hold ⌘ and move the | separator to its left.\n3. Move status icons you want hidden to the left of |.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("hidden icons  |  [utility icon]  visible icons")
-                .font(.caption2.monospaced()).foregroundStyle(.secondary)
+            DisclosureGroup("Placement instructions", isExpanded: $showNativeInstructions) {
+                Text("1. Hold Command and drag the System Icons Bar icon into a visible position.\n2. Hold Command and move the | separator to its left.\n3. Move status icons you want hidden to the left of |.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("hidden icons  |  [utility icon]  visible icons")
+                    .font(.caption2.monospaced()).foregroundStyle(.secondary)
+            }.font(.caption)
             Button(action: model.toggleCollapsed) {
                 Label(model.collapsed ? "Show hidden menu bar icons" : "Hide menu bar icons",
                       systemImage: model.collapsed ? "chevron.left" : "chevron.right")
@@ -314,7 +309,7 @@ struct TrayView: View {
     private var statusSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             sectionHeading("STATUS MENUS", count: model.hasAccess && !model.scanning ? model.filteredStatus.count : nil)
-            Text("Open supported original status menus. This is separate from native icon hiding.")
+            Text("Open supported original status menus or pin them for quick access.")
                 .font(.caption).foregroundStyle(.secondary)
             if !model.hasAccess {
                 Text("Allow Accessibility to open status menus that apps expose. Optional; no screen recording.")
@@ -326,11 +321,9 @@ struct TrayView: View {
                 Text("No accessible status menus found. Some apps and macOS versions do not expose them.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                boundedList(height: statusListHeight, label: "Status menus") {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(model.filteredStatus) { entry in
-                            statusRow(entry)
-                        }
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.filteredStatus) { entry in
+                        statusRow(entry)
                     }
                 }
             }
@@ -363,14 +356,14 @@ struct TrayView: View {
     private var applicationsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             sectionHeading("RUNNING APPLICATIONS", count: model.filteredApps.count)
+            Text("Use the pin button to keep an app at the top.")
+                .font(.caption).foregroundStyle(.secondary)
             if model.filteredApps.isEmpty {
                 Text("No matching apps").font(.caption).foregroundStyle(.secondary)
             } else {
-                boundedList(height: appsListHeight, label: "Running applications") {
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(model.filteredApps) { app in
-                            appTile(app)
-                        }
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(model.filteredApps) { app in
+                        appTile(app)
                     }
                 }
             }
@@ -384,10 +377,11 @@ struct TrayView: View {
         return Button {
             if let item { model.toggleFavorite(item) }
         } label: {
-            Image(systemName: pinned ? "pin.fill" : "pin")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(pinned ? Color.accentColor : Color.secondary)
-                .frame(width: 20, height: 22)
+            Image(systemName: item == nil ? "pin.slash" : (pinned ? "pin.fill" : "pin"))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(pinned ? Color.accentColor : Color.primary)
+                .frame(width: 26, height: 26)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -397,20 +391,22 @@ struct TrayView: View {
     }
 
     private func appTile(_ app: RunningApp) -> some View {
-        ZStack(alignment: .topTrailing) {
+        VStack(spacing: 2) {
+            HStack {
+                Spacer(minLength: 0)
+                pinButton(app.favorite)
+            }
             Button { model.activate(app) } label: {
                 VStack(spacing: 4) {
                     Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
                         .frame(width: 32, height: 32)
                     Text(app.name).font(.caption2).lineLimit(1)
                 }
-                .padding(.top, 8)
-                .frame(maxWidth: .infinity, minHeight: 68)
+                .frame(maxWidth: .infinity, minHeight: 50)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).help("Activate \(app.name)")
             .accessibilityLabel("Activate \(app.name)")
-            pinButton(app.favorite)
         }
     }
 
@@ -420,12 +416,9 @@ struct TrayView: View {
             if model.filteredFavorites.isEmpty {
                 Text("No matching pinned items").font(.caption).foregroundStyle(.secondary)
             } else {
-                let rows = max(1, (model.filteredFavorites.count + 3) / 4)
-                boundedList(height: min(recoveryWindow ? 84 : 174, CGFloat(rows * 92 - 8)), label: "Pinned items") {
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(model.filteredFavorites) { item in
-                            favoriteTile(item)
-                        }
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(model.filteredFavorites) { item in
+                        favoriteTile(item)
                     }
                 }
             }
@@ -447,7 +440,19 @@ struct TrayView: View {
     private func favoriteTile(_ item: FavoriteItem) -> some View {
         let available = model.favoriteAvailable(item)
         let isStatus = item.key.kind == .statusMenu
-        return ZStack(alignment: .topTrailing) {
+        return VStack(spacing: 2) {
+            HStack {
+                if model.search.isEmpty {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                        .frame(width: 24, height: 26).contentShape(Rectangle())
+                        .help("Drag to reorder pinned items")
+                        .accessibilityLabel("Drag to reorder \(item.title)")
+                        .onDrag { favoriteDragProvider(item.key) }
+                }
+                Spacer(minLength: 0)
+                pinButton(item)
+            }
             Button { model.openFavorite(item) } label: {
                 VStack(spacing: 3) {
                     if let icon = favoriteIcon(item) {
@@ -460,8 +465,7 @@ struct TrayView: View {
                     Text(item.title).font(.caption2).lineLimit(1)
                     Text(isStatus ? "Menu" : "App").font(.caption2).foregroundStyle(.secondary)
                 }
-                .padding(.top, 10)
-                .frame(maxWidth: .infinity, minHeight: 82)
+                .frame(maxWidth: .infinity, minHeight: 62)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -469,17 +473,6 @@ struct TrayView: View {
             .opacity(available ? 1 : 0.48)
             .help(available ? (isStatus ? "Open status menu: " : "Open application: ") + item.title : "Temporarily unavailable: " + item.title)
             .accessibilityLabel((isStatus ? "Open status menu " : "Open application ") + item.title)
-            pinButton(item)
-        }
-        .overlay(alignment: .topLeading) {
-            if model.search.isEmpty {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 10)).foregroundStyle(.secondary)
-                    .frame(width: 20, height: 22).contentShape(Rectangle())
-                    .help("Drag to reorder pinned items")
-                    .accessibilityLabel("Drag to reorder \(item.title)")
-                    .onDrag { favoriteDragProvider(item.key) }
-            }
         }
         .onDrop(of: [favoriteDragType], isTargeted: nil) { providers in
             acceptFavoriteDrop(providers, onto: item.key)
