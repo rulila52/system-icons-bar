@@ -1,0 +1,101 @@
+name: Build macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GitHub release after both builds pass
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          for script in *.sh; do bash -n "$script"; done
+          plutil -lint Info.plist
+          ./build.sh
+          app=build/SystemIconsBar.app
+          codesign --verify --strict "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/SystemIconsBar")" = "${{ matrix.arch }}"
+          ./release.sh
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)
+          zip="SystemIconsBar-$version.zip"
+          mkdir -p release-assets
+          output="release-assets/SystemIconsBar-$version-${{ matrix.arch }}.zip"
+          mv "$zip" "$output"
+          unzip -t "$output"
+          check=$(mktemp -d)
+          trap 'rm -rf "$check"' EXIT
+          ditto -x -k "$output" "$check"
+          test -x "$check/install.sh"
+          test -x "$check/uninstall.sh"
+          test ! -e "$check/build.sh"
+          codesign --verify --strict "$check/SystemIconsBar.app"
+          test "$(lipo -archs "$check/SystemIconsBar.app/Contents/MacOS/SystemIconsBar")" = "${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SystemIconsBar-${{ matrix.arch }}
+          path: release-assets/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: ${{ inputs.publish }}
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import plistlib; print(plistlib.load(open("Info.plist", "rb"))["CFBundleShortVersionString"])')
+          tag="v$version"
+          arm="release-assets/SystemIconsBar-$version-arm64.zip"
+          intel="release-assets/SystemIconsBar-$version-x86_64.zip"
+          test -f "$arm" && test -f "$intel"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+          cat > release-notes.md <<'NOTES'
+          Choose arm64 for Apple Silicon or x86_64 for Intel.
+          Extract the ZIP and run `bash install.sh`. Grant Accessibility again in System Settings if needed. Run `bash uninstall.sh` to remove the app and its own Accessibility grant; preferences are retained.
+          Build and install are separate. The archive contains the app and both user-facing scripts.
+          Bundles are ad-hoc signed, not notarized. Built and verified on GitHub macOS runners; interactive testing on a physical Mac is not included.
+          NOTES
+          gh release create "$tag" "$arm" "$intel" --target "$GITHUB_SHA" --title "SystemIconsBar $tag" --notes-file release-notes.md --draft --prerelease
+          test "$(gh release view "$tag" --json assets --jq '.assets | length')" -eq 2
+          gh release edit "$tag" --draft=false
