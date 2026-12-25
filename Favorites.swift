@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 enum FavoriteKind: String, Codable, Hashable {
     case application
@@ -89,6 +90,21 @@ enum FavoriteStore {
         let item = result.remove(at: from)
         result.insert(item, at: to)
         return result
+    }
+
+    // Hit-test the same measured cells used by the local grip gesture. A drop
+    // outside the viewport, on the source, in a gutter, or onto an item that
+    // disappeared must not reorder anything.
+    static func reorderTarget(source: FavoriteKey, location: CGPoint, frames: [FavoriteKey: CGRect],
+                              viewport: CGRect, search: String, in items: [FavoriteItem]) -> FavoriteKey? {
+        guard search.isEmpty, viewport.contains(location),
+              items.contains(where: { $0.key == source }) else { return nil }
+        let hits = items.filter { item in
+            guard let frame = frames[item.key], !frame.isEmpty else { return false }
+            return frame.contains(location)
+        }
+        guard hits.count == 1, let target = hits.first?.key, target != source else { return nil }
+        return target
     }
 
     static func refreshingMetadata(_ items: [FavoriteItem], from available: [FavoriteItem]) -> [FavoriteItem] {

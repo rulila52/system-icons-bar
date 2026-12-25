@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 - 25.12.2026
+
+- Correct pinned-item reordering with a local grip gesture and clear target highlight; move only after a valid drop on another visible pinned tile.
+- Keep Move earlier / Move later as a context-menu alternative. Reordering remains disabled while filtering.
+
 ## 0.2.2 - 25.12.2026
 
 - Fit the menu-bar popover and recovery window to the current display's safe visible bounds; keep the list switch visible and use the recovery window if the popover cannot fit.

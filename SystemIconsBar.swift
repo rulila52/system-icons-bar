@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import ApplicationServices
 import ServiceManagement
-import UniformTypeIdentifiers
 
 struct RunningApp: Identifiable {
     let app: NSRunningApplication
@@ -190,6 +189,21 @@ private final class TrayLayout: ObservableObject {
     init(size: CGSize) { self.size = size }
 }
 
+private struct FavoriteFramesPreference: PreferenceKey {
+    static let defaultValue: [FavoriteKey: CGRect] = [:]
+    static func reduce(value: inout [FavoriteKey: CGRect], nextValue: () -> [FavoriteKey: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+private struct FavoriteViewportPreference: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+private struct FavoriteDragPreview: Equatable {
+    let source: FavoriteKey
+    let target: FavoriteKey?
+}
+
 private struct TrayView: View {
     @ObservedObject var model: TrayModel
     @ObservedObject var layout: TrayLayout
@@ -199,7 +213,10 @@ private struct TrayView: View {
     @State private var section: Section = .apps
     @State private var showNativeInstructions = false
     let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-    private let favoriteDragType = UTType(exportedAs: "com.local.systemiconsbar.favorite", conformingTo: .data)
+    private static let favoriteScrollSpace = "favorite-scroll"
+    @State private var favoriteFrames: [FavoriteKey: CGRect] = [:]
+    @State private var favoriteViewport: CGRect = .zero
+    @GestureState private var favoriteDrag: FavoriteDragPreview? = nil
 
     init(model: TrayModel, layout: TrayLayout, recoveryWindow: Bool = false) {
         self.model = model
@@ -265,6 +282,15 @@ private struct TrayView: View {
                     .padding(.trailing, 16)
                     .padding(.vertical, 2)
                 }
+                .coordinateSpace(name: Self.favoriteScrollSpace)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key: FavoriteViewportPreference.self,
+                                               value: CGRect(origin: .zero, size: geometry.size))
+                    }
+                }
+                .onPreferenceChange(FavoriteFramesPreference.self) { favoriteFrames = $0 }
+                .onPreferenceChange(FavoriteViewportPreference.self) { favoriteViewport = $0 }
                 .onChange(of: section) { _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: model.search) { _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: model.message) { message in
@@ -469,13 +495,13 @@ private struct TrayView: View {
         let isStatus = item.key.kind == .statusMenu
         return VStack(spacing: 2) {
             HStack {
-                if model.search.isEmpty {
+                if model.search.isEmpty && model.favorites.count > 1 {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                         .frame(width: 24, height: 26).contentShape(Rectangle())
-                        .help("Drag to reorder pinned items")
+                        .help("Drag onto another pin to reorder, or use Move earlier/later in the context menu")
                         .accessibilityLabel("Drag to reorder \(item.title)")
-                        .onDrag { favoriteDragProvider(item.key) }
+                        .highPriorityGesture(favoriteReorderGesture(item.key))
                 }
                 Spacer(minLength: 0)
                 pinButton(item)
@@ -501,8 +527,23 @@ private struct TrayView: View {
             .help(available ? (isStatus ? "Open status menu: " : "Open application: ") + item.title : "Temporarily unavailable: " + item.title)
             .accessibilityLabel((isStatus ? "Open status menu " : "Open application ") + item.title)
         }
-        .onDrop(of: [favoriteDragType], isTargeted: nil) { providers in
-            acceptFavoriteDrop(providers, onto: item.key)
+        .background {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(favoriteDrag?.target == item.key ? Color.accentColor.opacity(0.13) : Color.clear)
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(favoriteDrag?.target == item.key ? Color.accentColor : Color.clear, lineWidth: 2)
+                .allowsHitTesting(false)
+        }
+        .opacity(favoriteDrag?.source == item.key ? 0.6 : 1)
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: FavoriteFramesPreference.self,
+                                       value: [item.key: geometry.frame(in: .named(Self.favoriteScrollSpace))])
+            }
+            .allowsHitTesting(false)
         }
         .contextMenu {
             Button("Move earlier") { model.moveFavorite(item.key, by: -1) }
@@ -512,25 +553,26 @@ private struct TrayView: View {
         }
     }
 
-    private func favoriteDragProvider(_ key: FavoriteKey) -> NSItemProvider {
-        let provider = NSItemProvider()
-        guard let data = try? JSONEncoder().encode(key) else { return provider }
-        // Only this process can consume a favorite reorder transfer.
-        provider.registerDataRepresentation(forTypeIdentifier: favoriteDragType.identifier, visibility: .ownProcess) { completion in
-            completion(data, nil)
-            return nil
-        }
-        return provider
+    private func favoriteReorderGesture(_ key: FavoriteKey) -> some Gesture {
+        // Reordering is local to this grid, not a data transfer between apps.
+        // Using a native pasteboard drag here can fail in transient popovers;
+        // do a hit-tested local gesture instead, on the grip only.
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.favoriteScrollSpace))
+            .updating($favoriteDrag) { value, preview, _ in
+                let next = FavoriteDragPreview(source: key, target: favoriteTarget(source: key, at: value.location))
+                if preview != next { preview = next }
+            }
+            .onEnded { value in
+                // Recheck live frames, visibility, identities and current search.
+                // A canceled gesture never calls this and GestureState clears its highlight.
+                guard let target = favoriteTarget(source: key, at: value.location) else { return }
+                model.moveFavorite(key, to: target)
+            }
     }
 
-    private func acceptFavoriteDrop(_ providers: [NSItemProvider], onto target: FavoriteKey) -> Bool {
-        guard model.search.isEmpty,
-              let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(favoriteDragType.identifier) }) else { return false }
-        provider.loadDataRepresentation(forTypeIdentifier: favoriteDragType.identifier) { data, _ in
-            guard let data, data.count < 8192, let key = try? JSONDecoder().decode(FavoriteKey.self, from: data) else { return }
-            DispatchQueue.main.async { model.moveFavorite(key, to: target) }
-        }
-        return true
+    private func favoriteTarget(source: FavoriteKey, at location: CGPoint) -> FavoriteKey? {
+        FavoriteStore.reorderTarget(source: source, location: location, frames: favoriteFrames,
+                                    viewport: favoriteViewport, search: model.search, in: model.favorites)
     }
 
 }

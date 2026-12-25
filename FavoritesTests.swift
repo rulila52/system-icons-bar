@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 @main
 struct FavoritesTests {
@@ -37,6 +38,34 @@ struct FavoritesTests {
         precondition(items.map(\.key) == [app.key, status.key, pathOnly.key])
         precondition(FavoriteStore.moving(fallback.key, to: app.key, in: items) == items)
 
+        // Grip gestures and context menu use the same stable-key move rule.
+        let viewport = CGRect(x: 0, y: 0, width: 220, height: 150)
+        let frames = [app.key: CGRect(x: 0, y: 0, width: 100, height: 70),
+                      status.key: CGRect(x: 110, y: 0, width: 100, height: 70),
+                      pathOnly.key: CGRect(x: 0, y: 80, width: 100, height: 70)]
+        func target(_ source: FavoriteItem, _ x: CGFloat, _ y: CGFloat,
+                    search: String = "", current: [FavoriteItem]? = nil,
+                    visible: CGRect? = nil, measured: [FavoriteKey: CGRect]? = nil) -> FavoriteKey? {
+            FavoriteStore.reorderTarget(source: source.key, location: CGPoint(x: x, y: y),
+                                        frames: measured ?? frames, viewport: visible ?? viewport,
+                                        search: search, in: current ?? items)
+        }
+        precondition(target(app, 120, 35) == status.key) // same-row forward
+        precondition(target(status, 50, 100) == pathOnly.key) // next row
+        precondition(target(pathOnly, 50, 35) == app.key) // previous row
+        precondition(target(app, 50, 35) == nil) // own cell
+        precondition(target(app, 105, 35) == nil) // gutter
+        precondition(target(app, 120, 35, search: "example") == nil) // filtering
+        precondition(target(app, 120, 35, current: [app, pathOnly]) == nil) // target removed
+        precondition(target(app, 120, 35, current: [status, pathOnly]) == nil) // source removed
+        precondition(target(app, 50, 100, visible: CGRect(x: 0, y: 0, width: 220, height: 75)) == nil) // clipped row
+        precondition(target(app, 120, 35, measured: [app.key: frames[app.key]!, status.key: .zero]) == nil)
+        precondition(target(app, 50, 35, measured: [app.key: frames[app.key]!, status.key: frames[app.key]!]) == nil) // overlap
+        let dragged = FavoriteStore.moving(app.key, to: target(app, 50, 100)!, in: items)
+        precondition(dragged.map(\.key) == [status.key, pathOnly.key, app.key]) // last cell is reachable
+        precondition(FavoriteStore.moving(app.key, to: app.key, in: items) == items)
+        precondition(FavoriteStore.moving(fallback.key, to: app.key, in: items) == items)
+
         // Missing status menu must survive refresh; duplicate/ambiguous matches never replace it.
         items = FavoriteStore.refreshingMetadata(items, from: [relocated])
         precondition(items[0] == relocated && items[1] == status && items[2] == pathOnly)
@@ -52,6 +81,6 @@ struct FavoritesTests {
         precondition(FavoriteStore.load(from: defaults) == items)
         defaults.set(Data("corrupt json".utf8), forKey: FavoriteStore.storageKey)
         precondition(FavoriteStore.load(from: defaults).isEmpty)
-        print("PASS: identities, toggle, duplicates, order, missing entries, metadata, persistence and corrupt data")
+        print("PASS: identities, toggle, duplicates, order, missing entries, metadata, persistence, grip hit-testing, reorder and corrupt data")
     }
 }
