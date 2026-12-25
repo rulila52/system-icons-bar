@@ -185,8 +185,14 @@ final class TrayModel: ObservableObject {
 }
 
 
-struct TrayView: View {
+private final class TrayLayout: ObservableObject {
+    @Published var size: CGSize
+    init(size: CGSize) { self.size = size }
+}
+
+private struct TrayView: View {
     @ObservedObject var model: TrayModel
+    @ObservedObject var layout: TrayLayout
     var recoveryWindow = false
     @FocusState private var searchFocused: Bool
     private enum Section: Hashable { case apps, status }
@@ -195,39 +201,47 @@ struct TrayView: View {
     let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
     private let favoriteDragType = UTType(exportedAs: "com.local.systemiconsbar.favorite", conformingTo: .data)
 
-    init(model: TrayModel, recoveryWindow: Bool = false) {
+    init(model: TrayModel, layout: TrayLayout, recoveryWindow: Bool = false) {
         self.model = model
+        self.layout = layout
         self.recoveryWindow = recoveryWindow
     }
 
+    private var compact: Bool { layout.size.height < PanelGeometry.compactHeight }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("System Icons Bar", systemImage: "square.grid.2x2").font(.headline)
-                Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                    .font(.caption2).foregroundStyle(.secondary)
-                Spacer()
-                Button(action: model.refresh) {
-                    Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
+            VStack(alignment: .leading, spacing: compact ? 8 : 12) {
+                HStack {
+                    Label("System Icons Bar", systemImage: "square.grid.2x2").font(.headline).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button(action: model.refresh) {
+                        Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
                     .buttonStyle(.plain).help("Refresh running apps and status menus")
                     .accessibilityLabel("Refresh")
+                }
+                TextField("Search apps and status menus", text: $model.search)
+                    .textFieldStyle(.roundedBorder).focused($searchFocused)
+                Picker("List", selection: $section) {
+                    Text("Apps (\(model.filteredApps.count))").tag(Section.apps)
+                    Text(model.hasAccess && !model.scanning ? "Status menus (\(model.filteredStatus.count))" : "Status menus")
+                        .tag(Section.status)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Choose list")
             }
-            TextField("Search apps and status menus", text: $model.search)
-                .textFieldStyle(.roundedBorder).focused($searchFocused)
-            Picker("List", selection: $section) {
-                Text("Apps (\(model.filteredApps.count))").tag(Section.apps)
-                Text(model.hasAccess && !model.scanning ? "Status menus (\(model.filteredStatus.count))" : "Status menus")
-                    .tag(Section.status)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel("Choose list")
+            .layoutPriority(1)
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 12) {
                         Color.clear.frame(height: 0).id("top")
+                        if let message = model.message {
+                            Text(message).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if !model.favorites.isEmpty {
                             pinnedSection
                             Divider()
@@ -243,6 +257,9 @@ struct TrayView: View {
                             Divider()
                         }
                         if section == .apps { applicationsSection } else { statusSection }
+                        // One scroll only: on very short displays the footer joins it,
+                        // leaving the header/search/list switch accessible at all times.
+                        if compact { footer }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.trailing, 16)
@@ -250,13 +267,22 @@ struct TrayView: View {
                 }
                 .onChange(of: section) { _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: model.search) { _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: model.message) { message in
+                    if message != nil { proxy.scrollTo("top", anchor: .top) }
+                }
             }
-            .frame(height: recoveryWindow ? nil : 360)
-            .frame(maxHeight: recoveryWindow ? .infinity : 360)
-            if let message = model.message {
-                Text(message).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .frame(minHeight: 0, maxHeight: .infinity)
+            if !compact { footer.layoutPriority(1) }
+        }
+        .padding(compact ? 8 : 14)
+        // Both AppKit surfaces propose exactly this measured content size;
+        // changes to pins or error messages cannot grow the enclosing window.
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .onAppear { searchFocused = true }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Divider()
             if model.nativeSupported {
                 Toggle("Advanced: hide native menu bar icons (experimental)", isOn: Binding(
@@ -270,10 +296,11 @@ struct TrayView: View {
                 Toggle("Open at login", isOn: Binding(get: { model.loginEnabled }, set: { _ in model.toggleLogin() }))
                     .controlSize(.small)
                 Spacer()
+                Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize()
                 Button("Quit", action: model.quit).controlSize(.small)
             }
-        }.padding(14).frame(width: 340)
-            .onAppear { searchFocused = true }
+        }
     }
 
     private func sectionHeading(_ title: String, count: Int?) -> some View {
@@ -510,9 +537,12 @@ struct TrayView: View {
 
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private let model = TrayModel()
     private let popover = NSPopover()
+    private let popoverLayout = TrayLayout(size: CGSize(width: PanelGeometry.preferredWidth, height: PanelGeometry.popoverHeight))
+    private let recoveryLayout = TrayLayout(size: CGSize(width: PanelGeometry.preferredWidth, height: PanelGeometry.recoveryHeight))
+    private var positioningRecovery = false
     private var trigger: NSStatusItem!
     private var separator: NSStatusItem?
     private var recoveryWindow: NSWindow?
@@ -544,7 +574,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.toggleLogin = { [weak self] in self?.toggleLogin() }
         model.quit = { NSApp.terminate(nil) }
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: TrayView(model: model))
+        popover.delegate = self
+        let hosting = NSHostingController(rootView: TrayView(model: model, layout: popoverLayout))
+        hosting.sizingOptions = []
+        popover.contentViewController = hosting
         if model.nativeSupported && UserDefaults.standard.bool(forKey: "nativeEnabled") { enableNative() }
         // Never start collapsed.
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -558,6 +591,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             // Display/Space geometry can change while collapsed; start expanded again.
             if self.model.collapsed { self.expand() }
+            self.repositionSurfaces()
         }
         // Offer the independent window on first use of this release. A hidden
         // status item cannot reliably be detected using isVisible alone.
@@ -600,37 +634,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func triggerAvailable() -> Bool {
         trigger.isVisible && statusWindowFits(trigger.button?.window)
     }
-    private func showRecoveryWindow(reset: Bool) {
+    private func mouseScreen() -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    }
+
+    private func fitRecoveryWindow(_ window: NSWindow, to screen: NSScreen, center: Bool) {
+        guard !positioningRecovery else { return }
+        positioningRecovery = true
+        defer { positioningRecovery = false }
+        // Measure the real title bar and borders; visibleFrame excludes the notch and Dock.
+        let sample = NSRect(x: 0, y: 0, width: PanelGeometry.preferredWidth, height: 400)
+        let frame = window.frameRect(forContentRect: sample)
+        let chrome = CGSize(width: frame.width - sample.width, height: frame.height - sample.height)
+        let visible = screen.visibleFrame
+        guard let size = PanelGeometry.recoveryContentSize(visible: visible, chrome: chrome) else { return }
+        if recoveryLayout.size != size { recoveryLayout.size = size }
+        let frameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
+        let fitted = PanelGeometry.recoveryFrame(size: frameSize, visible: visible,
+                                                  proposedOrigin: center ? nil : window.frame.origin)
+        if window.frame != fitted { window.setFrame(fitted, display: true) }
+    }
+
+    private func showRecoveryWindow(reset: Bool, preferredScreen: NSScreen? = nil) {
         popover.performClose(nil)
         if reset { model.search = ""; model.message = nil; refresh() }
-        let window = recoveryWindow ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 580),
-                                                styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        recoveryWindow = window
-        let windowFitsScreen = NSScreen.screens.contains { $0.visibleFrame.contains(window.frame) }
-        if !window.isVisible || !windowFitsScreen {
+        let existing = recoveryWindow
+        let window = existing ?? NSWindow(contentRect: NSRect(origin: .zero, size: recoveryLayout.size),
+                                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        if existing == nil {
+            recoveryWindow = window
             window.title = "System Icons Bar"
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: TrayView(model: model, recoveryWindow: true))
-            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-            let usable = screen?.visibleFrame
-            let height = min(620, max(240, (usable?.height ?? 700) - 52))
-            window.setContentSize(NSSize(width: 340, height: height))
-            if let usable {
-                window.setFrameOrigin(NSPoint(x: usable.midX - window.frame.width / 2,
-                                              y: usable.midY - window.frame.height / 2))
-            } else { window.center() }
+            window.delegate = self
+            let host = NSHostingController(rootView: TrayView(model: model, layout: recoveryLayout, recoveryWindow: true))
+            // Intrinsic/minimum sizing must not fight the screen-constrained window frame.
+            host.sizingOptions = []
+            window.contentViewController = host
+            window.contentMinSize = .zero
         }
+        let wasVisible = window.isVisible
+        if let screen = preferredScreen ?? (wasVisible ? window.screen : nil) ?? mouseScreen() {
+            fitRecoveryWindow(window, to: screen, center: !wasVisible || preferredScreen != nil)
+        } else { window.center() }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         UserDefaults.standard.set(true, forKey: "didShowRecoveryWindowV011")
     }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === recoveryWindow,
+              window.isVisible, !positioningRecovery else { return }
+        if let screen = window.screen ?? mouseScreen() { fitRecoveryWindow(window, to: screen, center: false) }
+    }
+
+    private func repositionSurfaces() {
+        if let window = recoveryWindow, window.isVisible, let screen = window.screen ?? mouseScreen() {
+            fitRecoveryWindow(window, to: screen, center: false)
+        }
+        if popover.isShown {
+            popover.performClose(nil)
+            if triggerAvailable(), let button = trigger.button {
+                showPopover(on: button)
+            } else { showRecoveryWindow(reset: false) }
+        }
+    }
+
+    private func showPopover(on button: NSStatusBarButton) {
+        guard let anchorWindow = button.window, let screen = anchorWindow.screen else {
+            showRecoveryWindow(reset: false); return
+        }
+        let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        guard let size = PanelGeometry.popoverContentSize(visible: screen.visibleFrame, anchor: anchor) else {
+            showRecoveryWindow(reset: false, preferredScreen: screen); return
+        }
+        if popoverLayout.size != size { popoverLayout.size = size }
+        popover.contentSize = size
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    // AppKit owns popover placement. If it flips or shifts the actual content
+    // outside the anchor display, use the independent window as a fallback.
+    func popoverDidShow(_ notification: Notification) {
+        guard popover.isShown else { return }
+        let screen = trigger.button?.window?.screen
+        guard let screen, let view = popover.contentViewController?.view, let window = view.window else {
+            showRecoveryWindow(reset: false, preferredScreen: screen); return
+        }
+        let content = window.convertToScreen(view.convert(view.bounds, to: nil))
+        guard PanelGeometry.containsContent(content, visible: screen.visibleFrame),
+              content.width + 1 >= popoverLayout.size.width,
+              content.height + 1 >= popoverLayout.size.height else {
+            showRecoveryWindow(reset: false, preferredScreen: screen); return
+        }
+    }
+
     private func closeSurfaces() {
         popover.performClose(nil)
         recoveryWindow?.orderOut(nil)
     }
     private func showAfterError(preferWindow: Bool) {
         if !preferWindow, triggerAvailable(), let button = trigger.button {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            showPopover(on: button)
         } else { showRecoveryWindow(reset: false) }
     }
     @objc private func togglePopover() {
@@ -640,7 +744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.search = ""
         model.message = nil
         refresh()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        showPopover(on: button)
     }
     private func refreshApps() {
         let me = ProcessInfo.processInfo.processIdentifier

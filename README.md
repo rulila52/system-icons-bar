@@ -7,7 +7,7 @@ A small native macOS menu bar utility inspired by the Windows notification-area 
 - Click the menu bar icon to open a compact searchable grid of running regular applications. Clicking a tile activates the running application. Switch between Apps and Status menus with one shared scroll area; the search and switch stay visible, and pinned items appear first in either view.
 - Optional Accessibility access enables a separate **Status menus** section: where supported, selecting an entry invokes that original menu via AXPress. The app does not capture status item pixels, intercept input or simulate arbitrary clicks. A running application tile is not a status icon.
 - Experimental native hiding for macOS 13–26. This is separate from Accessibility status-menu discovery: see the setup and recovery steps below.
-- An independent recovery window is offered on first use of 0.1.1, when the status item's geometry appears inaccessible, and when you reopen the application from Applications or Spotlight. It does not depend on the status item as an anchor.
+- An independent recovery window is offered on first use of 0.1.1, when the status item's geometry appears inaccessible, and when you reopen the application from Applications or Spotlight. It does not depend on the status item as an anchor. Both surfaces fit the visible bounds of the current display (including notch and Dock exclusions); when the anchored popover cannot fit, the independent window opens instead. On very short screens, the footer controls join the same scroll area while search and the list switch remain fixed.
 - Optional launch at login through SMAppService. No background network calls.
 
 ## Pinned items

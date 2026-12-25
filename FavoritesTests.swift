@@ -3,6 +3,7 @@ import Foundation
 @main
 struct FavoritesTests {
     static func main() {
+        PanelGeometryTests.run()
         let suite = "SystemIconsBar.tests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

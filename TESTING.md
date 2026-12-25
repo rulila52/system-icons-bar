@@ -1,6 +1,7 @@
 # Acceptance checklist
 
-- [ ] `./test.sh`: Foundation favorites persistence and identity tests.
+- [ ] `./test.sh`: Foundation favorites persistence, identity and panel geometry tests.
+- [ ] 0.2.2: Verify menu-bar popover and independent recovery window with many pinned items/errors, notch, auto-hidden and placed Dock, high and low display scaling; header/search/Apps-Status switch always reachable. Drag the recovery window between monitors (including negative/vertical origins), disconnect a monitor and reopen; the title bar must remain inside that display's visible area. For short screens, confirm one scroll and footer remains reachable.
 - [ ] Pin/unpin app and status row; one click on pin must not activate app or open menu. Pin section is absent when empty, topmost after search when populated, part of the single shared scroll area and counted. Unpin a disabled favorite; drag reorder and context menu move persist after app restart; shared search hides nonmatching pins.
 - [ ] Close a pinned app and reopen it by clicking the pin tile. Unavailable status menu (Accessibility revoked, app terminated, item disabled in macOS or ambiguous identifier) stays pinned but disabled until the matching status returns. Verify distinct status/application pins for one bundle, no change to Advanced visibility or native status-item order.
 

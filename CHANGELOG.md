@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 - 25.12.2026
+
+- Fit the menu-bar popover and recovery window to the current display's safe visible bounds; keep the list switch visible and use the recovery window if the popover cannot fit.
+- Keep a single list scrollbar; on very short displays, footer controls move into the same scroll area. Move the version label beside Quit.
+
 ## 0.2.1 - 25.12.2026
 
 - Replaced nested scrolling with one scroll area and an Apps / Status menus switch; pins remain at the top of either list.
