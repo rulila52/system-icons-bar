@@ -111,7 +111,10 @@ enum FavoriteStore {
         let grouped = Dictionary(grouping: available, by: \.key)
         return items.map { item in
             guard let matches = grouped[item.key], matches.count == 1, let match = matches.first else { return item }
-            return match
+            // A transient launch/AX scan can omit the bundle path during reinstall.
+            // Retain the last known path without changing the persistent identity.
+            return FavoriteItem(key: match.key, title: match.title, appName: match.appName,
+                                bundleIdentifier: match.bundleIdentifier, bundlePath: match.bundlePath ?? item.bundlePath)
         }
     }
 

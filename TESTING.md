@@ -37,3 +37,7 @@ Run on macOS 13/14/15/26 if available and macOS 27 separately. The owner manuall
 ## Build/install/uninstall script simulation — 24.12.2026
 
 - PASS: Bash syntax and 18 simulated scenarios covering build only, source/release install, reset/register failures, foreign bundle ID, invalid signature, uninstall (including stuck process and symlink), and ZIP layout with identical scripts. Native macOS commands were mocked; physical Mac verification remains pending.
+
+## Unreleased first feedback acceptance
+
+Pin a Winter Desk status menu, quit/reinstall that app, reopen; verify app icon remains recoverable from the matching bundle even if AX menu disappears; it remains inactive until the correct menu is discoverable. Test no repinning or order changes and the metadata preservation test. Mac build and physical acceptance pending.

@@ -154,10 +154,10 @@ final class TrayModel: ObservableObject {
 
     // Only open a real app matching the pinned identity; never a guessed file path.
     func favoriteApplicationURL(_ item: FavoriteItem) -> URL? {
-        guard item.key.kind == .application else { return nil }
         if let identifier = item.bundleIdentifier,
            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
-           url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == identifier {
+           url.pathExtension.lowercased() == "app", FileManager.default.fileExists(atPath: url.path),
+           Bundle(url: url)?.bundleIdentifier == identifier {
             return url
         }
         guard let path = item.bundlePath else { return nil }
@@ -476,6 +476,14 @@ private struct TrayView: View {
         case .statusMenu:
             if let entry = model.favoriteStatus(item),
                let icon = NSRunningApplication(processIdentifier: entry.pid)?.icon { return icon }
+            // The AX menu may disappear during updates or permission changes.
+            // Its owner's icon can still be resolved without granting activation.
+            if let identifier = item.bundleIdentifier {
+                let owners = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter { !$0.isTerminated }
+                if let path = item.bundlePath, let icon = owners.first(where: { $0.bundleURL?.path == path })?.icon { return icon }
+                if owners.count == 1, let icon = owners.first?.icon { return icon }
+            }
+            if let url = model.favoriteApplicationURL(item) { return NSWorkspace.shared.icon(forFile: url.path) }
         }
         return nil
     }

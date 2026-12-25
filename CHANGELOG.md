@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Retain the last known bundle path during a transient scan; resolve a pinned status menu's owning application icon even when the menu is temporarily unavailable. Unavailable menus remain inactive.
+
 ## 0.2.4 - 25.12.2026
 
 - Preserve the measured pinned-list viewport when SwiftUI merges default layout preferences; use the same coordinate space for the viewport, tiles and grip.
