@@ -106,11 +106,18 @@ jobs:
             exit 1
           fi
           cat > release-notes.md <<'NOTES'
+          ## What's new
+          - Preserve the owning application icon for temporarily unavailable pinned status menus after refresh or reinstall. Unavailable menus remain inactive.
+
+          ## Installation
           Choose arm64 for Apple Silicon or x86_64 for Intel.
           Extract the ZIP and run `bash install.sh`. Grant Accessibility again in System Settings if needed. Run `bash uninstall.sh` to remove the app and its own Accessibility grant; preferences are retained.
           Built with macOS SDK 26 or newer, preserving the macOS 13 minimum target. Tahoe appearance still needs interactive verification.
           Build and install are separate. The archive contains the app and both user-facing scripts.
           Bundles are ad-hoc signed, not notarized. Built and verified on GitHub macOS runners; interactive testing on a physical Mac is not included.
+
+          ## First launch on macOS (Gatekeeper)
+          Bundles are ad-hoc signed, not notarized. If macOS blocks the first launch of the unmodified archive from this repository, click Done, open System Settings > Privacy & Security, select Open Anyway, then confirm Open. Do not override warnings about malware or a damaged app. See https://support.apple.com/en-us/102445.
           NOTES
           flags=()
           if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
