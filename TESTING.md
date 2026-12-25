@@ -47,3 +47,7 @@ Pin a Winter Desk status menu, quit/reinstall that app, reopen; verify app icon 
 - [ ] Compare the icon in the same menu bar as MouseInvert and the other utility (light/dark mode, standard/Retina displays and Tahoe with/not without a notch). Verify native click target, accessibility, and no truncation. Exact SwiftUI MenuBarExtra spacing may vary by macOS.
 - [ ] Native tests verify the 16-point shared canvas, templating and accessibility descriptions for the square chevron and snowflake.
 - [ ] System Icons Bar: the separate Advanced 14-point separator still expands, rejects invalid placement, hides and restores items safely. Winter Desk: the snowflake should remain unchanged during interaction; the tooltip and accessibility label should report interaction state, without moving neighboring menu-bar items.
+
+## Native ARM64 runner fallback
+
+The release workflow uses macos-26 by default. If GitHub cannot allocate a runner, dispatch with arm_runner=macos-15 to run natively on Apple Silicon using the installed Xcode 26.3. The workflow retains its SDK >=26, minOS 13, architecture, test, signing and archive checks. This fallback does not test the Tahoe UI; verify it on a physical Mac. See https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md.

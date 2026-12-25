@@ -12,6 +12,14 @@ on:
         description: Mark the published release as a test release
         type: boolean
         default: true
+      arm_runner:
+        description: Native ARM64 runner (macos-15 is the SDK 26 fallback)
+        required: true
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+        default: macos-26
 
 permissions:
   contents: read
@@ -22,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          - runner: ${{ inputs.arm_runner }}
             arch: arm64
           - runner: macos-26-intel
             arch: x86_64
@@ -37,6 +45,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "${{ matrix.arch }}"
+          if [[ "${{ matrix.runner }}" == "macos-15" ]]; then
+            export DEVELOPER_DIR="/Applications/Xcode_26.3.app/Contents/Developer"
+            test -d "$DEVELOPER_DIR"
+          fi
           for script in *.sh; do bash -n "$script"; done
           plutil -lint Info.plist
           sdk=$(xcrun --sdk macosx --show-sdk-version)
