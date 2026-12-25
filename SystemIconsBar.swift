@@ -189,16 +189,6 @@ private final class TrayLayout: ObservableObject {
     init(size: CGSize) { self.size = size }
 }
 
-private struct FavoriteFramesPreference: PreferenceKey {
-    static let defaultValue: [FavoriteKey: CGRect] = [:]
-    static func reduce(value: inout [FavoriteKey: CGRect], nextValue: () -> [FavoriteKey: CGRect]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-private struct FavoriteViewportPreference: PreferenceKey {
-    static let defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
-}
 private struct FavoriteDragPreview: Equatable {
     let source: FavoriteKey
     let target: FavoriteKey?
@@ -282,13 +272,13 @@ private struct TrayView: View {
                     .padding(.trailing, 16)
                     .padding(.vertical, 2)
                 }
-                .coordinateSpace(name: Self.favoriteScrollSpace)
                 .background {
                     GeometryReader { geometry in
                         Color.clear.preference(key: FavoriteViewportPreference.self,
-                                               value: CGRect(origin: .zero, size: geometry.size))
+                                               value: geometry.frame(in: .named(Self.favoriteScrollSpace)))
                     }
                 }
+                .coordinateSpace(name: Self.favoriteScrollSpace)
                 .onPreferenceChange(FavoriteFramesPreference.self) { favoriteFrames = $0 }
                 .onPreferenceChange(FavoriteViewportPreference.self) { favoriteViewport = $0 }
                 .onChange(of: section) { _ in proxy.scrollTo("top", anchor: .top) }

@@ -43,6 +43,28 @@ struct FavoritesTests {
         let frames = [app.key: CGRect(x: 0, y: 0, width: 100, height: 70),
                       status.key: CGRect(x: 110, y: 0, width: 100, height: 70),
                       pathOnly.key: CGRect(x: 0, y: 80, width: 100, height: 70)]
+        // SwiftUI combines sibling preferences, including the implicit default.
+        // Exercise the real UI reducers rather than a duplicate model implementation.
+        var mergedViewport = FavoriteViewportPreference.defaultValue
+        FavoriteViewportPreference.reduce(value: &mergedViewport) { viewport }
+        FavoriteViewportPreference.reduce(value: &mergedViewport) { FavoriteViewportPreference.defaultValue }
+        precondition(mergedViewport == viewport)
+        let shiftedViewport = CGRect(x: 10, y: 20, width: 180, height: 100)
+        FavoriteViewportPreference.reduce(value: &mergedViewport) { shiftedViewport }
+        FavoriteViewportPreference.reduce(value: &mergedViewport) { .zero }
+        precondition(mergedViewport == shiftedViewport)
+        var mergedFrames = FavoriteFramesPreference.defaultValue
+        FavoriteFramesPreference.reduce(value: &mergedFrames) { frames }
+        FavoriteFramesPreference.reduce(value: &mergedFrames) { FavoriteFramesPreference.defaultValue }
+        precondition(mergedFrames == frames)
+
+        // A valid drop must still succeed after default preference contributions.
+        FavoriteViewportPreference.reduce(value: &mergedViewport) { viewport }
+        FavoriteViewportPreference.reduce(value: &mergedViewport) { .zero }
+        precondition(FavoriteStore.reorderTarget(source: app.key, location: CGPoint(x: 120, y: 35),
+                                                  frames: mergedFrames, viewport: mergedViewport,
+                                                  search: "", in: items) == status.key)
+
         func target(_ source: FavoriteItem, _ x: CGFloat, _ y: CGFloat,
                     search: String = "", current: [FavoriteItem]? = nil,
                     visible: CGRect? = nil, measured: [FavoriteKey: CGRect]? = nil) -> FavoriteKey? {

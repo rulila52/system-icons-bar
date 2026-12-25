@@ -15,7 +15,7 @@ SDK=$(xcrun --sdk macosx --show-sdk-path)
 SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
 echo "Building with macOS SDK $SDK_VERSION (deployment target macOS 13)"
 xcrun --sdk macosx swiftc -sdk "$SDK" -swift-version 5 -parse-as-library -target "$ARCH-apple-macosx13.0" \
-  Favorites.swift PanelGeometry.swift SystemIconsBar.swift -o "$BUNDLE/Contents/MacOS/SystemIconsBar"
+  Favorites.swift FavoritePreferences.swift PanelGeometry.swift SystemIconsBar.swift -o "$BUNDLE/Contents/MacOS/SystemIconsBar"
 codesign --force --sign - "$BUNDLE"
 codesign --verify --strict "$BUNDLE"
 # Do not quit the installed app when building. Avoid replacing a running build copy.

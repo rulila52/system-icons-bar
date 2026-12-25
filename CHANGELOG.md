@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4 - 25.12.2026
+
+- Preserve the measured pinned-list viewport when SwiftUI merges default layout preferences; use the same coordinate space for the viewport, tiles and grip.
+
 ## 0.2.3 - 25.12.2026
 
 - Correct pinned-item reordering with a local grip gesture and clear target highlight; move only after a valid drop on another visible pinned tile.
