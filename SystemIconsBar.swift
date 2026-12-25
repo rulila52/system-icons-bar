@@ -594,12 +594,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        trigger = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        trigger = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         trigger.autosaveName = "SystemIconsBar.trigger"
         trigger.isVisible = true
         if let button = trigger.button {
-            button.image = NSImage(systemSymbolName: "chevron.up.square", accessibilityDescription: "System Icons Bar")
-            button.image?.isTemplate = true
+            button.imagePosition = .imageOnly
+            button.image = CompactStatusIcon.make("chevron.up.square", description: "System Icons Bar")
             button.toolTip = "System Icons Bar"
             button.target = self
             button.action = #selector(togglePopover)

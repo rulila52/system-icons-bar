@@ -41,3 +41,9 @@ Run on macOS 13/14/15/26 if available and macOS 27 separately. The owner manuall
 ## Unreleased first feedback acceptance
 
 Pin a Winter Desk status menu, quit/reinstall that app, reopen; verify app icon remains recoverable from the matching bundle even if AX menu disappears; it remains inactive until the correct menu is discoverable. Test no repinning or order changes and the metadata preservation test. Mac build and physical acceptance pending.
+
+## Unreleased compact menu-bar icon acceptance
+
+- [ ] Compare the icon in the same menu bar as MouseInvert and the other utility (light/dark mode, standard/Retina displays and Tahoe with/not without a notch). Verify native click target, accessibility, and no truncation. Exact SwiftUI MenuBarExtra spacing may vary by macOS.
+- [ ] Native tests verify the 16-point shared canvas, templating and accessibility descriptions for the square chevron, snowflake and brush.
+- [ ] System Icons Bar: the separate Advanced 14-point separator still expands, rejects invalid placement, hides and restores items safely. Winter Desk: switching between snowflake and brush should not move neighboring menu-bar items.

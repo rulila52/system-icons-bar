@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use a compact content-width menu-bar icon consistent with Winter Desk and closer to MouseInvert; keep the Advanced divider and hiding geometry unchanged.
+
 ## 0.2.5 - 25.12.2026
 
 - Retain the last known bundle path during a transient scan; resolve a pinned status menu's owning application icon even when the menu is temporarily unavailable. Unavailable menus remain inactive.

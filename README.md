@@ -10,6 +10,8 @@ A small native macOS menu bar utility inspired by the Windows notification-area 
 - An independent recovery window is offered on first use of 0.1.1, when the status item's geometry appears inaccessible, and when you reopen the application from Applications or Spotlight. It does not depend on the status item as an anchor. Both surfaces fit the visible bounds of the current display (including notch and Dock exclusions); when the anchored popover cannot fit, the independent window opens instead. On very short screens, the footer controls join the same scroll area while search and the list switch remain fixed.
 - Optional launch at login through SMAppService. No background network calls.
 
+The control icon uses native adaptive status-item width with a compact 16-point image canvas, matching Winter Desk. Advanced's draggable separator remains a separate control.
+
 ## Pinned items
 
 Pin an app with the visible pin button above its tile, or pin an available status menu with the separate pin button next to its row. The top Pinned section appears only when there are pins. Use its filled pin to remove an item, drag the grip onto another visible pinned tile to reorder (the destination highlights), or choose Move earlier/later in its context menu. Clear the search before reordering; to move to a distant row, use the context menu or scroll first. The viewport and tile measurements use the same coordinate space; the gesture never accepts clipped or hidden destinations. Pinning, unpinning, and dragging do not activate the app or open the status menu.
