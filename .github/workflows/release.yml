@@ -107,7 +107,7 @@ jobs:
           fi
           cat > release-notes.md <<'NOTES'
           ## What's new
-          - Preserve the owning application icon for temporarily unavailable pinned status menus after refresh or reinstall. Unavailable menus remain inactive.
+          - Use a compact menu-bar icon matching Winter Desk. The separate Advanced separator and its hiding behavior are unchanged.
 
           ## Installation
           Choose arm64 for Apple Silicon or x86_64 for Intel.

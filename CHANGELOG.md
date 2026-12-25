@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6 - 25.12.2026
 
 - Use a compact content-width menu-bar icon consistent with Winter Desk and closer to MouseInvert; keep the Advanced divider and hiding geometry unchanged.
 

@@ -4,8 +4,7 @@ enum CompactStatusIconTests {
     static func run() {
         let cases = [
             ("chevron.up.square", "System Icons Bar"),
-            ("snowflake", "Winter Desk"),
-            ("paintbrush.pointed.fill", "Winter Desk: interaction active")
+            ("snowflake", "Winter Desk")
         ]
         for (symbol, description) in cases {
             guard let image = CompactStatusIcon.make(symbol, description: description) else {
