@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 enum PanelGeometryTests {
     static func run() {

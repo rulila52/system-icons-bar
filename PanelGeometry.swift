@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Screen geometry in AppKit's global logical points. visibleFrame already
 /// excludes the menu bar, Dock and camera housing. Do not mix in pixel sizes.
